@@ -1032,6 +1032,27 @@ async fn regenerate_rotated_thumbnail(
     }
 }
 
+/// Persist an AI-detected EXIF orientation value (1/3/6/8). Race-safe: only
+/// updates when `orientation` is NULL/invalid, and clears `has_thumbnail` when
+/// rotation != 1 so thumbnails are regenerated.
+async fn store_detected_orientation(
+    client: &tokio_postgres::Client,
+    hash: &str,
+    user_id: &uuid::Uuid,
+    orientation: i16,
+) -> Result<u64, tokio_postgres::Error> {
+    client
+        .execute(
+            "UPDATE images \
+             SET orientation = $1, \
+                 orientation_detected_at = NOW(), \
+                 has_thumbnail = CASE WHEN $1 = 1::smallint THEN has_thumbnail ELSE false END \
+             WHERE hash = $2 AND user_id = $3 AND (orientation IS NULL OR orientation NOT BETWEEN 1 AND 8)",
+            &[&orientation, &hash, user_id],
+        )
+        .await
+}
+
 /// Detect the rotation of an image that carries no EXIF orientation, using the AI
 /// image-classifier fallback, and store the equivalent EXIF orientation value
 /// (1/3/6/8) so `get_image`/thumbnail generation right the photo. Race-safe: the
@@ -1061,14 +1082,8 @@ async fn process_orientation_detection(
     // as "checked, nothing to fix") so EXIF-less images aren't re-sent every cycle.
     let mut updated = 0u64;
     if let Some(o) = stored {
-        updated = client.execute(
-            "UPDATE images \
-             SET orientation = $1, \
-                 orientation_detected_at = NOW(), \
-                 has_thumbnail = CASE WHEN $1 = 1 THEN has_thumbnail ELSE false END \
-             WHERE hash = $2 AND user_id = $3 AND (orientation IS NULL OR orientation NOT BETWEEN 1 AND 8)",
-            &[&o, &hash, user_id],
-        ).await
+        updated = store_detected_orientation(client, hash, user_id, o)
+            .await
             .map_err(|e| format!("Failed to store orientation: {}", e))?;
 
         if updated > 0 && o > 1 {
@@ -1418,6 +1433,60 @@ mod tests {
 
         assert!(!stale_thumb.exists(), "stale thumbnail should be removed on error");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[actix_web::test]
+    async fn store_detected_orientation_updates_smallint_and_thumbnail_flag() {
+        if !test_db_env_available() {
+            eprintln!("store_detected_orientation_updates_smallint_and_thumbnail_flag: skipping (no dev PG env)");
+            return;
+        }
+        let (pool, _db) = crate::test_utils::setup_test_database_with_instance().await;
+        let client = pool.get().await.unwrap();
+        let user_id = uuid::Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
+        let hash_normal = "d".repeat(64);
+        let hash_rotated = "e".repeat(64);
+
+        for hash in [&hash_normal, &hash_rotated] {
+            client
+                .execute(
+                    "INSERT INTO images (user_id, deviceid, hash, name, ext, orientation, has_thumbnail) \
+                     VALUES ($1, 'dev1', $2, 'photo.jpg', 'jpg', NULL, true)",
+                    &[&user_id, hash],
+                )
+                .await
+                .unwrap();
+        }
+
+        let updated_normal = store_detected_orientation(&client, &hash_normal, &user_id, 1)
+            .await
+            .expect("orientation=1 update should succeed without PG type mismatch");
+        assert_eq!(updated_normal, 1);
+        let row_normal = client
+            .query_one(
+                "SELECT orientation, orientation_detected_at IS NOT NULL, has_thumbnail FROM images WHERE hash = $1",
+                &[&hash_normal],
+            )
+            .await
+            .unwrap();
+        assert_eq!(row_normal.get::<_, Option<i16>>(0), Some(1));
+        assert!(row_normal.get::<_, bool>(1));
+        assert!(row_normal.get::<_, bool>(2), "orientation=1 should preserve has_thumbnail");
+
+        let updated_rotated = store_detected_orientation(&client, &hash_rotated, &user_id, 6)
+            .await
+            .expect("orientation=6 update should succeed without PG type mismatch");
+        assert_eq!(updated_rotated, 1);
+        let row_rotated = client
+            .query_one(
+                "SELECT orientation, orientation_detected_at IS NOT NULL, has_thumbnail FROM images WHERE hash = $1",
+                &[&hash_rotated],
+            )
+            .await
+            .unwrap();
+        assert_eq!(row_rotated.get::<_, Option<i16>>(0), Some(6));
+        assert!(row_rotated.get::<_, bool>(1));
+        assert!(!row_rotated.get::<_, bool>(2), "orientation!=1 should clear has_thumbnail");
     }
 
 }

@@ -91,40 +91,52 @@ pub fn invalidate_user_cache(user_id: &uuid::Uuid) {
     }
 }
 
+fn lookup_user_cache(
+    cache: &std::sync::RwLock<std::collections::HashMap<uuid::Uuid, CachedUserStatus>>,
+    user_uuid: &uuid::Uuid,
+) -> Option<(String, bool)> {
+    let (needs_prune, hit) = {
+        let guard = cache.read().unwrap_or_else(|e| e.into_inner());
+        let hit = guard
+            .get(user_uuid)
+            .filter(|c| c.fetched_at.elapsed() < std::time::Duration::from_secs(5))
+            .map(|c| (c.role.clone(), c.is_active));
+        (guard.len() > 500, hit)
+    };
+
+    if needs_prune {
+        let mut wguard = cache.write().unwrap_or_else(|e| e.into_inner());
+        if wguard.len() > 500 {
+            wguard.retain(|_, v| v.fetched_at.elapsed() < std::time::Duration::from_secs(60));
+        }
+    }
+
+    hit
+}
+
 pub async fn get_cached_or_query_user_status(
     user_uuid: &uuid::Uuid,
     pool: &crate::db::MainDbPool,
 ) -> Result<(String, bool), actix_web::Error> {
     let cache = user_cache();
-    let hit = {
-        let guard = cache.read().unwrap_or_else(|e| e.into_inner());
-        if guard.len() > 500 {
-            drop(guard);
-            let mut wguard = cache.write().unwrap_or_else(|e| e.into_inner());
-            wguard.retain(|_, v| v.fetched_at.elapsed() < std::time::Duration::from_secs(60));
-        }
-        let guard = cache.read().unwrap_or_else(|e| e.into_inner());
-        guard.get(user_uuid)
-            .filter(|c| c.fetched_at.elapsed() < std::time::Duration::from_secs(5))
-            .map(|c| (c.role.clone(), c.is_active))
-    };
-
-    if let Some((r, a)) = hit {
-        return Ok((r, a));
+    if let Some(hit) = lookup_user_cache(&cache, user_uuid) {
+        return Ok(hit);
     }
 
-    let client = pool.0.get().await.map_err(|e| {
-        log::error!("DB connection error in get_cached_or_query_user_status: {:?}", e);
-        actix_web::error::ErrorInternalServerError("Database connection failed")
-    })?;
+    let row = {
+        let client = pool.0.get().await.map_err(|e| {
+            log::error!("DB connection error in get_cached_or_query_user_status: {:?}", e);
+            actix_web::error::ErrorInternalServerError("Database connection failed")
+        })?;
 
-    let row = client.query_opt(
-        "SELECT role, is_active FROM users WHERE id = $1",
-        &[user_uuid]
-    ).await.map_err(|e| {
-        log::error!("DB query error in get_cached_or_query_user_status: {:?}", e);
-        actix_web::error::ErrorInternalServerError("Database error")
-    })?;
+        client.query_opt(
+            "SELECT role, is_active FROM users WHERE id = $1",
+            &[user_uuid]
+        ).await.map_err(|e| {
+            log::error!("DB query error in get_cached_or_query_user_status: {:?}", e);
+            actix_web::error::ErrorInternalServerError("Database error")
+        })?
+    };
 
     if let Some(row) = row {
         let r: String = row.get("role");
@@ -312,5 +324,85 @@ mod tests {
             let guard = cache.read().unwrap();
             assert!(guard.get(&user_id).is_none());
         }
+    }
+
+    #[test]
+    fn test_lookup_user_cache_concurrent_reads_and_writes_do_not_deadlock() {
+        use std::collections::HashMap;
+        use std::sync::{Arc, Barrier, RwLock};
+
+        let cache = Arc::new(RwLock::new(HashMap::new()));
+        let user_id = uuid::Uuid::new_v4();
+        cache.write().unwrap().insert(user_id, CachedUserStatus {
+            role: "user".to_string(),
+            is_active: true,
+            fetched_at: std::time::Instant::now(),
+        });
+
+        let barrier = Arc::new(Barrier::new(10));
+        let mut handles = Vec::new();
+
+        for _ in 0..8 {
+            let c = cache.clone();
+            let b = barrier.clone();
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                for _ in 0..5_000 {
+                    let hit = lookup_user_cache(&c, &user_id);
+                    assert_eq!(hit, Some(("user".to_string(), true)));
+                }
+            }));
+        }
+
+        for _ in 0..2 {
+            let c = cache.clone();
+            let b = barrier.clone();
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                for _ in 0..5_000 {
+                    let mut w = c.write().unwrap();
+                    w.insert(user_id, CachedUserStatus {
+                        role: "user".to_string(),
+                        is_active: true,
+                        fetched_at: std::time::Instant::now(),
+                    });
+                }
+            }));
+        }
+
+        for h in handles {
+            h.join().expect("thread should complete without deadlock");
+        }
+    }
+
+    #[test]
+    fn test_lookup_user_cache_prunes_stale_entries_above_threshold() {
+        use std::collections::HashMap;
+        use std::sync::RwLock;
+
+        let cache = RwLock::new(HashMap::new());
+        let fresh_id = uuid::Uuid::new_v4();
+        let stale_time = std::time::Instant::now()
+            .checked_sub(std::time::Duration::from_secs(120))
+            .unwrap();
+        {
+            let mut w = cache.write().unwrap();
+            for _ in 0..505 {
+                w.insert(uuid::Uuid::new_v4(), CachedUserStatus {
+                    role: "user".to_string(),
+                    is_active: true,
+                    fetched_at: stale_time,
+                });
+            }
+            w.insert(fresh_id, CachedUserStatus {
+                role: "admin".to_string(),
+                is_active: true,
+                fetched_at: std::time::Instant::now(),
+            });
+        }
+
+        let hit = lookup_user_cache(&cache, &fresh_id);
+        assert_eq!(hit, Some(("admin".to_string(), true)));
+        assert_eq!(cache.read().unwrap().len(), 1);
     }
 }

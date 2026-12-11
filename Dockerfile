@@ -81,6 +81,6 @@ EXPOSE 5050/udp
 USER reminisce:reminisce
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-    CMD curl -f http://localhost:8080/health || exit 1
+    CMD curl -fsS --max-time 8 http://localhost:8080/health || exit 1
 
 ENTRYPOINT ["reminisce"]
