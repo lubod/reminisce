@@ -20,6 +20,7 @@ TAILSCALE_URL="${TAILSCALE_URL:-https://100.64.0.5:28443}"
 POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-CHANGE_ME_NEW_DB_PASSWORD}"
 REMINISCE_IMAGE="${REMINISCE_IMAGE:-lubod/reminisce:latest}"
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-lubod/reminisce-postgres:latest}"
+DOCKER_PLATFORM="${DOCKER_PLATFORM:-linux/amd64}"
 RESTORE_DIR="${RESTORE_DIR:-./reminisce-restored}"
 
 # Format: "<64-hex-node-id>=<tailscale-ip>:<port>"
@@ -64,6 +65,7 @@ Environment variables:
   RPI_NODES_CSV          Comma-separated "<node_id>=<ip>:<port>" overrides
   REMINISCE_IMAGE        Default: lubod/reminisce:latest
   POSTGRES_IMAGE         Default: lubod/reminisce-postgres:latest
+  DOCKER_PLATFORM        Default: linux/amd64 (for Apple Silicon / ARM64 hosts)
 EOF
 }
 
@@ -89,7 +91,7 @@ if ! docker info >/dev/null 2>&1; then
   echo "ERROR: Docker daemon is not running." >&2
   exit 1
 fi
-if [[ -z "$API_SECRET_KEY" || "$API_SECRET_KEY" == "PASTE_YOUR_API_SECRET_KEY_HERE" ]]; then
+if [[ -z "$API_SECRET_KEY" || "$API_SECRET_KEY" == PASTE_YOUR_*_HERE ]]; then
   echo "ERROR: Set API_SECRET_KEY in this script (private copy) or via environment variable." >&2
   exit 1
 fi
@@ -155,7 +157,7 @@ if [[ "$MODE" == "node-id" ]]; then
   write_temp_config "$TMP_CONFIG" "postgres://localhost:5432/reminisce_db" \
     "/app/uploaded_images" "/app/uploaded_videos" "/app/data/p2p" "false"
   chmod 644 "$TMP_CONFIG" # readable by container uid 10001; contains NO secret
-  exec docker run --rm \
+  exec docker run --rm --platform "$DOCKER_PLATFORM" \
     -e API_SECRET_KEY="$API_SECRET_KEY" \
     -v "$TMP_CONFIG:/app/config.yaml:ro" \
     --entrypoint disaster_recovery \
@@ -169,7 +171,7 @@ if [[ "$MODE" == "verify-only" ]]; then
   write_temp_config "$TMP_CONFIG" "postgres://localhost:5432/reminisce_db" \
     "/app/uploaded_images" "/app/uploaded_videos" "/app/data/p2p" "false"
   chmod 644 "$TMP_CONFIG" # contains NO secret
-  docker run --rm \
+  docker run --rm --platform "$DOCKER_PLATFORM" \
     -e API_SECRET_KEY="$API_SECRET_KEY" \
     -v "$TMP_CONFIG:/app/config.yaml:ro" \
     --entrypoint disaster_recovery \
@@ -178,7 +180,7 @@ if [[ "$MODE" == "verify-only" ]]; then
 
   echo ""
   echo "==> Fetching encrypted manifest + DB snapshot over Tailscale (non-destructive)..."
-  docker run --rm \
+  docker run --rm --platform "$DOCKER_PLATFORM" \
     -e API_SECRET_KEY="$API_SECRET_KEY" \
     -v "$TMP_CONFIG:/app/config.yaml:ro" \
     --entrypoint sh \
@@ -202,7 +204,7 @@ RESTORE_DIR="$(mkdir -p "$RESTORE_DIR" && cd "$RESTORE_DIR" && pwd)"
 mkdir -p "$RESTORE_DIR/uploaded_images" "$RESTORE_DIR/uploaded_videos" "$RESTORE_DIR/data/p2p" "$RESTORE_DIR/postgres_data"
 
 # Ensure container user (uid/gid 10001) can write restored files.
-docker run --rm -v "$RESTORE_DIR:/restore" --entrypoint sh "$REMINISCE_IMAGE" \
+docker run --rm --platform "$DOCKER_PLATFORM" -v "$RESTORE_DIR:/restore" --entrypoint sh "$REMINISCE_IMAGE" \
   -c 'chown -R 10001:10001 /restore/uploaded_images /restore/uploaded_videos /restore/data/p2p' >/dev/null 2>&1 || true
 
 DOCKER_NET_ARGS=()
@@ -217,7 +219,7 @@ if [[ -z "$TARGET_DB_URL" ]]; then
     echo "    Container $PG_CONTAINER already exists — reusing it."
     docker start "$PG_CONTAINER" >/dev/null
   else
-    docker run -d \
+    docker run -d --platform "$DOCKER_PLATFORM" \
       --name "$PG_CONTAINER" \
       --network "$PG_NETWORK" \
       -e POSTGRES_DB=reminisce_db \
@@ -252,7 +254,7 @@ if [[ "$MODE" == "db-only" ]]; then
 fi
 
 echo "==> Running disaster_recovery ${DR_SUBCMD} --from-mesh..."
-docker run --rm \
+docker run --rm --platform "$DOCKER_PLATFORM" \
   "${DOCKER_NET_ARGS[@]}" \
   -e API_SECRET_KEY="$API_SECRET_KEY" \
   -v "$TMP_CONFIG:/app/config.yaml:ro" \
