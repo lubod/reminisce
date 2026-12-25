@@ -165,6 +165,8 @@ To restore from Raspberry Pi backups after losing the home server disk, you need
 
 Store these backups offline (e.g. password manager, encrypted USB drive, or printed emergency kit) — **never** on the same Raspberry Pi holding your P2P shards. Note that the `p2p_keys.escrow` file and `db_manifests/` are convenience backups for DB-only loss; for full disk loss, `api_secret_key` + the mesh-published manifest are sufficient.
 
+You can use [scripts/disaster-recovery-from-rpi.sh](file:///Users/ldr/work/reminisce/scripts/disaster-recovery-from-rpi.sh) as a template for a private offline recovery script (keep your filled-in copy with `API_SECRET_KEY` out of git and off the RPi). Supports `--verify-only` (non-destructive Tailscale check), `--db-only`, and `--full`.
+
 ## Disaster Recovery (`src/bin/disaster_recovery.rs`)
 
 A CLI for restoring from the P2P mesh across data-loss scenarios. It authenticates to storage nodes with the home server's P2P identity (`<p2p_data_dir>/node.key`, or derived from `api_secret_key` when `p2p_deterministic_identity` is set and `node.key` is absent) — required for the nodes to accept `RetrieveShard` tokens.
