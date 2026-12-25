@@ -186,12 +186,13 @@ if [[ "$MODE" == "verify-only" ]]; then
     --entrypoint sh \
     "$REMINISCE_IMAGE" \
     -c '
-      set -euo pipefail
-      trap "rm -f /tmp/prod_verify.dump" EXIT
+      set -eu
+      trap "rm -f /tmp/prod_verify.dump /tmp/prod_verify.toc" EXIT
       disaster_recovery db --config /app/config.yaml --from-mesh "$@" --out /tmp/prod_verify.dump
       echo ""
       echo "==> Validating archive TOC (pg_restore --list):"
-      pg_restore --list /tmp/prod_verify.dump | head -n 25
+      pg_restore --list /tmp/prod_verify.dump > /tmp/prod_verify.toc
+      head -n 25 /tmp/prod_verify.toc
     ' -- "${NODE_ARGS[@]}"
 
   echo ""
