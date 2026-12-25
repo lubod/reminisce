@@ -308,8 +308,6 @@ pub async fn get_p2p_backup_status(
 pub struct ConnectionInfoResponse {
     pub node_id: String,
     pub local_ip: Option<String>,
-    /// Public URL to reach this server via the VPS coordinator tunnel (for Android on other networks).
-    pub tunnel_url: Option<String>,
     /// Tailscale URL or IP/hostname to reach this server over Tailscale (for Android on the tailnet).
     pub tailscale_url: Option<String>,
 }
@@ -358,15 +356,12 @@ pub async fn get_p2p_connection_info(
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string());
 
-    // Tunnel URL: configured public URL to reach this server via VPS coordinator tunnel.
-    let tunnel_url = config.p2p_tunnel_public_url.clone();
     // Tailscale URL or IP: explicit config/env overrides auto-detection from local interfaces.
     let tailscale_url = config.tailscale_url.clone().or_else(detect_tailscale_ip);
 
     Ok(HttpResponse::Ok().json(ConnectionInfoResponse {
         node_id: hex::encode(p2p_service.identity().node_id()),
         local_ip,
-        tunnel_url,
         tailscale_url,
     }))
 }

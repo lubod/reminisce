@@ -303,8 +303,24 @@ pub async fn run_server(config: Config) -> std::io::Result<()> {
             }
         };
         // Persist the derived identity so tooling that reads node.key stays consistent.
-        if !identity_path.exists() {
-            std::fs::write(&identity_path, id.signing_key.to_bytes()).expect("Failed to save P2P identity file");
+        // Overwrite if missing OR if a stale random node.key from a previous non-deterministic
+        // run is still on disk.
+        let derived_bytes = id.signing_key.to_bytes();
+        let needs_write = std::fs::read(&identity_path)
+            .map(|existing| existing.as_slice() != derived_bytes)
+            .unwrap_or(true);
+        if needs_write {
+            use std::io::Write;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut file = opts.open(&identity_path).expect("Failed to open P2P identity file");
+            file.write_all(&derived_bytes).expect("Failed to save P2P identity file");
+            info!("Synced derived P2P identity to {:?}", identity_path);
         }
         info!("P2P Identity derived from api_secret (deterministic, full-disk-loss recoverable)");
         id
@@ -320,9 +336,13 @@ pub async fn run_server(config: Config) -> std::io::Result<()> {
         id
     };
 
-        info!("P2P Node ID: {}", hex::encode(identity.node_id()));
+        let local_node_id_hex = hex::encode(identity.node_id());
+        if let Err(e) = std::fs::write(p2p_data_path.join("node_id.txt"), &local_node_id_hex) {
+            warn!("Failed to write node_id.txt in {:?}: {}", p2p_data_path, e);
+        }
+        info!("P2P Node ID: {}", local_node_id_hex);
 
-        let mut p2p_service = np2p::network::P2PService::with_allowed_nodes(
+        let p2p_service = np2p::network::P2PService::with_allowed_nodes(
             "0.0.0.0:0".parse().unwrap(),
             identity,
             config.p2p_allowed_node_ids.clone(),
@@ -333,32 +353,6 @@ pub async fn run_server(config: Config) -> std::io::Result<()> {
             info!("P2P admission allow-list active with {} node(s)", config.p2p_allowed_node_ids.len());
         }
 
-        if config.p2p_coordinator_addr.is_some() && config.p2p_coordinator_node_id.is_none() {
-            error!("p2p_coordinator_addr is set but p2p_coordinator_node_id is missing — cannot verify coordinator identity; coordinator/tunnel disabled (add p2p_coordinator_node_id to config)");
-        }
-        let resolved_coordinator: Option<(std::net::SocketAddr, String)> =
-            if let (Some(coord_str), Some(coord_node_id)) =
-                (&config.p2p_coordinator_addr, &config.p2p_coordinator_node_id)
-            {
-                match tokio::net::lookup_host(coord_str.as_str()).await {
-                    Ok(mut addrs) => match addrs.next() {
-                        Some(coord_addr) => {
-                            p2p_service.set_coordinator(coord_addr, coord_node_id.clone());
-                            Some((coord_addr, coord_node_id.clone()))
-                        }
-                        None => {
-                            error!("p2p_coordinator_addr '{}' resolved to no addresses", coord_str);
-                            None
-                        }
-                    },
-                    Err(e) => {
-                        error!("Failed to resolve p2p_coordinator_addr '{}': {}", coord_str, e);
-                        None
-                    }
-                }
-            } else {
-                None
-            };
         let p2p_service = Arc::new(p2p_service);
     
         if let Err(e) = services::ai_settings::load_ai_settings_from_db(&pool, &config).await {
@@ -430,42 +424,14 @@ pub async fn run_server(config: Config) -> std::io::Result<()> {
             });
         }
     
-        // Discovery listener — hears UDP broadcasts from storage nodes on the LAN
+        // Discovery listener — hears UDP broadcasts (LAN) and unicast write-ins (Tailscale)
         np2p::network::discovery::start_listener(
             p2p_service.registry.clone(),
             config.p2p_discovery_port,
             hex::encode(p2p_service.identity().node_id()),
         );
 
-        // Coordinator client — cross-network peer discovery + reverse tunnel
-        if let Some((coord_addr, ref coord_node_id)) = resolved_coordinator {
-            let node_id = hex::encode(p2p_service.identity().node_id());
-
-            // Register with coordinator and sync peer list
-            np2p::network::coordinator::start_coordinator_client(
-                coord_addr,
-                coord_node_id,
-                p2p_service.node().clone(),
-                node_id.clone(),
-                None, // home server doesn't expose a storage port
-                p2p_service.registry.clone(),
-                config.p2p_namespace.clone(),
-            );
-
-            // Reverse tunnel — lets Android reach this home server via VPS
-            if let Some(local_port) = config.p2p_tunnel_local_port {
-                np2p::network::tunnel::start_tunnel_client(
-                    coord_addr,
-                    coord_node_id,
-                    p2p_service.node().clone(),
-                    (*p2p_service.identity()).clone(),
-                    local_port,
-                );
-                info!("Reverse tunnel started → coordinator={} local_port={}", coord_addr, local_port);
-            }
-        }
-
-        // Registry starts empty on boot — peers register as they connect via discovery
+        // Registry starts empty on boot — peers register as they announce via LAN/Tailscale discovery
 
             let audit_token = shutdown_token.clone();
             tokio::spawn(

@@ -23,12 +23,6 @@
 │  └── PostGIS (Geocoding) │ │  ├── SmolVLM (Desc)  │ │   ├── 3/5 Reed-Solomon   │
 │                          │ │  └── InsightFace     │ │   └── ChaCha20-Poly1305  │
 └──────────────────────────┘ └──────────────────────┘ └──────────────────────────┘
-                                                                   ▲
-                                                                   │ QUIC Tunnel
-                                                     ┌─────────────┴────────────┐
-                                                     │  COORDINATOR (VPS Relay) │
-                                                     │  NAT Traversal / Tunnel  │
-                                                     └──────────────────────────┘
 ```
 
 ## Crates & Services
@@ -36,8 +30,7 @@
 | Crate / Service | Path | Responsibility |
 |-----------------|------|----------------|
 | `reminisce` | `/` | REST API, background worker orchestration, multi-tenancy, dynamic query building |
-| `np2p` | `np2p/` | P2P storage engine: QUIC transport, ChaCha20-Poly1305 encryption, 3/5 Reed-Solomon erasure coding, UDP LAN discovery |
-| `coordinator` | `coordinator/` | VPS-hosted peer signaling registry + QUIC/TCP reverse tunnel relay for WAN traversal |
+| `np2p` | `np2p/` | P2P storage engine: QUIC transport, ChaCha20-Poly1305 encryption, 3/5 Reed-Solomon erasure coding, LAN UDP broadcast and Tailscale unicast discovery |
 | `ai-service` | `ai/` | Python sidecar serving gRPC `:50051` for all inference (SigLIP2 embeddings, SmolVLM/Qwen captions, InsightFace detection, quality scoring, image enhancement) over shared models; HTTP `:8081` kept only for `/health` |
 
 ---
@@ -49,7 +42,6 @@ Co-located architecture and invariant guides are maintained alongside code modul
 - **Backend Core**: [src/README.md](file:///Users/ldr/work/reminisce/src/README.md) • [src/services/README.md](file:///Users/ldr/work/reminisce/src/services/README.md)
 - **Client Application**: [client/README.md](file:///Users/ldr/work/reminisce/client/README.md) • [client/src/README.md](file:///Users/ldr/work/reminisce/client/src/README.md) • [client/src/stores/README.md](file:///Users/ldr/work/reminisce/client/src/stores/README.md) • [client/src/api/README.md](file:///Users/ldr/work/reminisce/client/src/api/README.md) • [client/src/components/README.md](file:///Users/ldr/work/reminisce/client/src/components/README.md)
 - **P2P & Storage Crate**: [np2p/README.md](file:///Users/ldr/work/reminisce/np2p/README.md) • [np2p/src/network/README.md](file:///Users/ldr/work/reminisce/np2p/src/network/README.md) • [np2p/src/storage/README.md](file:///Users/ldr/work/reminisce/np2p/src/storage/README.md)
-- **Coordinator Daemon**: [coordinator/README.md](file:///Users/ldr/work/reminisce/coordinator/README.md)
 - **AI Inference Service**: [ai/README.md](file:///Users/ldr/work/reminisce/ai/README.md)
 
 ---
@@ -91,7 +83,7 @@ Workers run an adaptive loop with exponential backoff (`run_worker_loop`):
 
 ---
 
-## 2. P2P Storage Mesh & Networking (`np2p` & `coordinator`)
+## 2. P2P Storage Mesh & Networking (`np2p`)
 
 ### Shard Encryption & Storage Pipeline
 
@@ -110,10 +102,10 @@ Raw Media Stream ──▶ ChaCha20-Poly1305 Encrypt ──▶ Reed-Solomon (3 D
    - Streaming uploads append to `.tmp` files and verify the complete BLAKE3 hash before atomic rename.
    - **100 MB Free Space Guard**: Storage nodes verify `statvfs` space before accepting new shards, rejecting uploads if available space falls below 100 MB.
 
-### Peer Discovery & WAN Routing
-- **LAN Discovery (`discovery.rs`)**: Storage nodes broadcast Ed25519-signed UDP packets on port 5066 every 10s. Peers maintain local registry entries with a 90-second TTL.
+### Peer Discovery & Routing
+- **LAN Discovery (`discovery.rs`)**: Storage nodes broadcast Ed25519-signed UDP packets on port 5066 every 10s. Peers maintain local registry entries with an hourly staleness sweep.
+- **Tailscale Unicast Write-In (`discovery.rs`)**: Over Tailscale (`100.64.0.0/10`), storage nodes pass `--announce-addr <home-tailscale-ip>:5066` to send signed unicast discovery packets carrying their local `advertise_ip`, allowing direct QUIC connections with no VPS coordinator.
 - **Rendezvous Hashing (HRW)**: Determines shard placement by ranking active nodes using $\text{BLAKE3}(\text{NodeID}_i \parallel \text{FileHash})$.
-- **VPS Coordinator Relay (`coordinator`)**: VPS signaling daemon on port `:5055` (QUIC) and reverse tunnel relay on port `:8443` (TCP). Facilitates WAN NAT traversal without decrypting payload traffic.
 
 ---
 

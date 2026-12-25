@@ -33,8 +33,7 @@ Three layers decide who may participate; all default to permissive but log loudl
 
 | Layer | Mechanism | Enable |
 |-------|-----------|--------|
-| Home server | `p2p_allowed_node_ids` in `config.yaml` — `PeerRegistry.upsert` refuses unlisted IDs from LAN discovery **and** coordinator syncs | set the ID list |
-| Coordinator | `--allowed-node <64-hex>` (repeatable) — rejects `RegisterNode` with `403 "Node not allowed"` even with a valid certificate | pass flags on the VPS |
+| Home server | `p2p_allowed_node_ids` in `config.yaml` — `PeerRegistry.upsert` refuses unlisted IDs from LAN broadcast **and** Tailscale unicast announcements | set the ID list |
 | Storage node | `--authorized-node-id <home-server-id>` — already fail-closed, refuses shards from any other owner | always pin |
 
 Node IDs are printed at each component's startup (`P2P Node ID:` / `Node ID:`) and equal the Ed25519 public key pinned into the QUIC certificate.
@@ -153,16 +152,27 @@ Shard placement is tracked in `db_backup_shards` (separate from media `p2p_shard
 
 The on-disk manifest and `node.key` still live on the home server, so losing the *entire disk* would remove them. Two mechanisms close that gap so recovery needs only the **master secret (`api_secret_key`) + the P2P nodes**:
 
-1. **Deterministic P2P identity** — set `p2p_deterministic_identity: true`. The node identity is then derived from `api_secret_key` (`NodeIdentity::from_secret`) instead of a random `node.key`, so the node_id — and the ability to authenticate to storage nodes — is recoverable from the master secret alone. **Note:** enabling changes the node_id, so storage nodes must (re)pin it as their authorized owner; use for new setups or after re-registering nodes.
+1. **Deterministic P2P identity** — set `p2p_deterministic_identity: true` and `p2p_identity_kdf: "argon2id"`. The node identity is then derived from `api_secret_key` via Argon2id (`NodeIdentity::from_secret_hardened`) instead of a random `node.key`, so the `node_id` — and the ability to authenticate to storage nodes — is recoverable from `api_secret_key` alone. Both `<p2p_data_dir>/node.key` and `<p2p_data_dir>/node_id.txt` are kept synced automatically at server startup. **Note:** enabling or switching KDF changes the `node_id`, so storage nodes must (re)pin it with `--authorized-node-id` (check it anytime with `disaster_recovery node-id --config config.yaml`).
 2. **Mesh-published manifest** — after each snapshot, the worker encrypts the restore manifest with an api_secret-derived key and stores it on *every* reachable node as a pinned, name-addressed object (`reminisce:db-manifest:latest` and `reminisce:db-manifest:<backup_hash>`). The restore map thus lives on the mesh, not just on disk.
 
-With both enabled, a brand-new machine with only `config.yaml` (api_secret + coordinator/LAN) can rebuild everything: derive the identity, fetch the manifest from any node, restore the DB (recovering media keys), then restore media.
+With both enabled, a brand-new machine with only `config.yaml` (`api_secret_key` + LAN or Tailscale `--node` override) can rebuild everything: derive the identity, fetch the manifest from any node, restore the DB (recovering media keys), then restore media.
+
+### Key Backup for Disaster Recovery
+
+To restore from Raspberry Pi backups after losing the home server disk, you need:
+- **Recommended (`p2p_deterministic_identity: true`)**: back up **`api_secret_key`** (and record `p2p_identity_kdf`, e.g. `argon2id`, plus `p2p_data_shards` / `p2p_parity_shards` if changed from 3/2). Because the P2P node identity is derived from `api_secret_key`, no separate `node.key` backup is required.
+- **Alternative (random `node.key`)**: back up **both** `api_secret_key` **and** `<p2p_data_dir>/node.key` (32 bytes, base64- or hex-encoded), plus your `config.yaml` (without exposing it alongside the shards).
+
+Store these backups offline (e.g. password manager, encrypted USB drive, or printed emergency kit) — **never** on the same Raspberry Pi holding your P2P shards. Note that the `p2p_keys.escrow` file and `db_manifests/` are convenience backups for DB-only loss; for full disk loss, `api_secret_key` + the mesh-published manifest are sufficient.
 
 ## Disaster Recovery (`src/bin/disaster_recovery.rs`)
 
 A CLI for restoring from the P2P mesh across data-loss scenarios. It authenticates to storage nodes with the home server's P2P identity (`<p2p_data_dir>/node.key`, or derived from `api_secret_key` when `p2p_deterministic_identity` is set and `node.key` is absent) — required for the nodes to accept `RetrieveShard` tokens.
 
 ```bash
+# Print the server's 64-hex Node ID and derivation mode (for pinning RPis)
+disaster_recovery node-id --config config.yaml
+
 # List available DB snapshots (from on-disk manifests)
 disaster_recovery list --config config.yaml
 
@@ -183,13 +193,11 @@ disaster_recovery media --config config.yaml --all
 disaster_recovery full --config config.yaml --pg-restore --target-db-url <url>
 ```
 
-`--from-mesh` discovers storage nodes via LAN broadcast (and `--node node_id=host:port`, repeatable) and retrieves the manifest from the mesh when no local copy exists. For WAN recovery (nodes not on the LAN), pass `--node` to reach at least one node directly.
+`--from-mesh` first queries any explicit `--node node_id=<host-or-tailscale-ip>:5050` overrides directly, then listens for LAN UDP broadcasts for up to 15 seconds (covering the 10s announcement interval). Explicit `--node` overrides always take precedence over stale LAN addresses saved in manifests or `p2p_nodes`.
 
-## Coordinator (WAN Connectivity)
+## Tailscale Connectivity (No Coordinator Required)
 
-When Android is not on the home LAN, it connects to the home server via a reverse QUIC tunnel through the coordinator (a small VPS process). The coordinator also maintains a peer registry so storage nodes can find each other across NATs.
-
-See `coordinator/src/main.rs` for the full coordinator implementation.
+Reminisce uses direct QUIC connections over LAN or a Tailscale tailnet (`100.64.0.0/10` / `*.ts.net`). Storage nodes behind NAT or on a remote network register themselves by sending signed UDP unicast "write-in" packets via `--announce-addr <home-server-tailscale-ip>:5066`, and Android clients connect directly to `https://<home-server-tailscale-ip>:28443` (see `docs/deployment.md`).
 
 ## Peer Identity & LAN Address Synchronization
 

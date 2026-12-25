@@ -42,6 +42,11 @@ struct CommonOpts {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Print this server's P2P Node ID and derivation mode (for pinning --authorized-node-id on RPis).
+    NodeId {
+        #[arg(long, help = "Path to config.yaml")]
+        config: String,
+    },
     /// List available DB snapshots from on-disk manifests.
     List {
         #[command(flatten)]
@@ -106,6 +111,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let cli = Cli::parse();
 
     match cli.command {
+        Command::NodeId { config } => cmd_node_id(&config),
         Command::List { common } => cmd_list(&common).await,
         Command::Db { common, backup_hash, out, pg_restore, target_db_url, clean, from_mesh } => {
             cmd_db(&common, backup_hash, &out, pg_restore, target_db_url, clean, from_mesh).await.map(|_| ())
@@ -131,8 +137,11 @@ async fn build_p2p(
     overrides: &[(String, SocketAddr)],
 ) -> Result<Arc<P2PService>, Box<dyn std::error::Error + Send + Sync>> {
     let svc = Arc::new(P2PService::new("0.0.0.0:0".parse()?, identity).await?);
-    for (id, addr) in seed.iter().chain(overrides.iter()) {
+    for (id, addr) in seed {
         svc.registry.upsert(id.clone(), *addr);
+    }
+    for (id, addr) in overrides {
+        svc.registry.upsert_override(id.clone(), *addr);
     }
     Ok(svc)
 }
@@ -158,6 +167,39 @@ fn make_fetcher(svc: Arc<P2PService>) -> Box<ShardFetcher> {
             }
         })
     })
+}
+
+fn cmd_node_id(config_path: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let config = Config::from_file(config_path)
+        .map_err(|e| format!("failed to load config {}: {}", config_path, e))?;
+    let api_secret = config.get_api_key()?.to_string();
+    let identity = load_cli_identity(
+        &config.p2p_data_dir,
+        &api_secret,
+        config.p2p_deterministic_identity,
+        config.p2p_identity_kdf.as_deref(),
+    )?;
+    let node_id = hex::encode(identity.node_id());
+    let mode = if config.p2p_deterministic_identity {
+        match config.p2p_identity_kdf.as_deref() {
+            Some("argon2id") => "deterministic (kdf=argon2id)".to_string(),
+            Some(other) => format!("deterministic (kdf={})", other),
+            None => "deterministic (kdf=legacy)".to_string(),
+        }
+    } else {
+        let key_path = PathBuf::from(&config.p2p_data_dir).join("node.key");
+        if key_path.exists() {
+            format!("file ({})", key_path.display())
+        } else {
+            let kdf = config.p2p_identity_kdf.as_deref().unwrap_or("legacy");
+            format!("derived fallback (node.key missing, kdf={})", kdf)
+        }
+    };
+
+    println!("Node ID: {}", node_id);
+    println!("Mode:    {}", mode);
+    println!("RPi pin: --authorized-node-id {}", node_id);
+    Ok(())
 }
 
 // ── list ──────────────────────────────────────────────────────────────────────
@@ -221,7 +263,12 @@ async fn restore_db_common(
     let seed: Vec<(String, SocketAddr)> = manifest.shards.iter()
         .filter_map(|s| s.addr.parse::<SocketAddr>().ok().map(|a| (s.node_id.clone(), a)))
         .collect();
-    let identity = load_cli_identity(&config.p2p_data_dir, &api_secret, config.p2p_identity_kdf.as_deref())?;
+    let identity = load_cli_identity(
+        &config.p2p_data_dir,
+        &api_secret,
+        config.p2p_deterministic_identity,
+        config.p2p_identity_kdf.as_deref(),
+    )?;
     let svc = build_p2p(identity, &seed, &common.nodes).await?;
 
     println!("Fetching shards and reconstructing…");
@@ -230,45 +277,74 @@ async fn restore_db_common(
     Ok((manifest, dump))
 }
 
-/// Discover storage nodes (LAN broadcast + --node overrides) and retrieve the
-/// encrypted snapshot manifest from the mesh. Used when there is no on-disk manifest
-/// (full home-server disk loss).
+/// Fetch the encrypted snapshot manifest from the mesh using explicit `--node`
+/// peers first, then falling back to listening for LAN discovery announcements
+/// (up to 15s to cover the 10s `np2pd` announcement interval).
 async fn fetch_manifest_from_mesh(
     config: &Config,
     common: &CommonOpts,
     backup_hash: Option<&str>,
     api_secret: &str,
 ) -> Result<DbBackupManifest, Box<dyn std::error::Error + Send + Sync>> {
-    println!("No local manifest — discovering storage nodes and fetching manifest from mesh…");
-    let identity = load_cli_identity(&config.p2p_data_dir, api_secret, config.p2p_identity_kdf.as_deref())?;
+    println!("No local manifest — fetching manifest from mesh…");
+    let identity = load_cli_identity(
+        &config.p2p_data_dir,
+        api_secret,
+        config.p2p_deterministic_identity,
+        config.p2p_identity_kdf.as_deref(),
+    )?;
     let svc = build_p2p(identity, &[], &common.nodes).await?;
-
-    // Listen for LAN broadcast announcements from storage nodes for a few seconds.
-    let our_id = hex::encode(svc.identity().node_id());
-    np2p::network::discovery::start_listener(svc.registry.clone(), config.p2p_discovery_port, our_id);
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
 
     let name = backup_hash.map(db_restore::mesh_manifest_name)
         .unwrap_or_else(|| db_restore::MESH_LATEST_MANIFEST.to_string());
     let name_hash: [u8; 32] = blake3::hash(name.as_bytes()).into();
 
-    let peers = svc.registry.all();
-    if peers.is_empty() {
-        return Err("no storage nodes discovered on the LAN — use --node node_id=host:port to specify one".into());
-    }
+    let mut tried: std::collections::HashSet<(String, SocketAddr)> = std::collections::HashSet::new();
 
-    for peer in &peers {
-        let token = svc.identity().create_shard_token(np2p::crypto::ShardOp::Retrieve, &name_hash);
-        let msg = Message::GetPinnedObject { name: name.clone(), token };
-        if let Ok(Message::PinnedObjectResponse { data: Some(data) }) = svc.send_message(&peer.node_id, &msg).await {
-            let json = db_restore::decrypt_from_mesh(&data, api_secret)?;
-            let manifest: DbBackupManifest = serde_json::from_slice(&json)
-                .map_err(|e| format!("failed to parse mesh manifest: {}", e))?;
-            println!("Retrieved manifest '{}' from mesh node {}", name, peer.node_id);
-            return Ok(manifest);
+    // Try any explicit --node overrides immediately without binding UDP discovery port.
+    if !common.nodes.is_empty() {
+        for peer in svc.registry.all() {
+            tried.insert((peer.node_id.clone(), peer.addr));
+            let token = svc.identity().create_shard_token(np2p::crypto::ShardOp::Retrieve, &name_hash);
+            let msg = Message::GetPinnedObject { name: name.clone(), token };
+            if let Ok(Message::PinnedObjectResponse { data: Some(data) }) = svc.send_message(&peer.node_id, &msg).await {
+                let json = db_restore::decrypt_from_mesh(&data, api_secret)?;
+                let manifest: DbBackupManifest = serde_json::from_slice(&json)
+                    .map_err(|e| format!("failed to parse mesh manifest: {}", e))?;
+                println!("Retrieved manifest '{}' from mesh node {}", name, peer.node_id);
+                return Ok(manifest);
+            }
         }
     }
-    Err(format!("manifest '{}' not found on any of the {} discovered node(s)", name, peers.len()).into())
+
+    // Listen for LAN broadcast announcements (poll up to 15s to cover the 10s interval).
+    let our_id = hex::encode(svc.identity().node_id());
+    np2p::network::discovery::start_listener(svc.registry.clone(), config.p2p_discovery_port, our_id);
+
+    for _ in 0..15 {
+        for peer in svc.registry.all() {
+            let key = (peer.node_id.clone(), peer.addr);
+            if !tried.insert(key) {
+                continue;
+            }
+            let token = svc.identity().create_shard_token(np2p::crypto::ShardOp::Retrieve, &name_hash);
+            let msg = Message::GetPinnedObject { name: name.clone(), token };
+            if let Ok(Message::PinnedObjectResponse { data: Some(data) }) = svc.send_message(&peer.node_id, &msg).await {
+                let json = db_restore::decrypt_from_mesh(&data, api_secret)?;
+                let manifest: DbBackupManifest = serde_json::from_slice(&json)
+                    .map_err(|e| format!("failed to parse mesh manifest: {}", e))?;
+                println!("Retrieved manifest '{}' from mesh node {}", name, peer.node_id);
+                return Ok(manifest);
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+
+    let peers_count = svc.registry.all().len();
+    if peers_count == 0 {
+        return Err("no storage nodes discovered on the LAN — pass --node node_id=<rpi-tailscale-ip>:5050 to reach a node directly".into());
+    }
+    Err(format!("manifest '{}' not found on any of the {} discovered node(s)", name, peers_count).into())
 }
 
 async fn cmd_db(
@@ -399,7 +475,12 @@ async fn cmd_media(
         }
     }
 
-    let identity = load_cli_identity(&config.p2p_data_dir, &api_secret, config.p2p_identity_kdf.as_deref())?;
+    let identity = load_cli_identity(
+        &config.p2p_data_dir,
+        &api_secret,
+        config.p2p_deterministic_identity,
+        config.p2p_identity_kdf.as_deref(),
+    )?;
     let svc = build_p2p(identity, &seed, &common.nodes).await?;
 
     // Determine which files to restore.
@@ -528,11 +609,11 @@ async fn cmd_full(
     restore_media: bool,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     println!("=== Step 1/2: restore database snapshot ===");
-    cmd_db(common, backup_hash, out, pg_restore, target_db_url, clean, from_mesh).await?;
+    cmd_db(common, backup_hash, out, pg_restore, target_db_url.clone(), clean, from_mesh).await?;
 
     if restore_media {
         println!("\n=== Step 2/2: restore missing media files ===");
-        cmd_media(common, None, true, false, None, None).await?;
+        cmd_media(common, None, true, false, target_db_url, None).await?;
     }
 
     println!("\nFull disaster recovery complete.");

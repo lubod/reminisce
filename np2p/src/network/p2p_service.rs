@@ -11,16 +11,13 @@ use crate::crypto::NodeIdentity;
 use crate::network::transport::Node;
 use crate::network::peer_registry::PeerRegistry;
 use crate::network::protocol::Message;
-use crate::network::coordinator;
 use tokio::time::Duration;
-use tracing::{info, warn, error};
+use tracing::{info, error};
 
 pub struct P2PService {
     node: Node,
     identity: Arc<NodeIdentity>,
     pub registry: PeerRegistry,
-    pub coordinator_addr: Option<SocketAddr>,
-    pub coordinator_node_id: Option<String>,
 }
 
 impl P2PService {
@@ -53,7 +50,7 @@ impl P2PService {
         let node = Node::from_socket(std_socket, identity.clone())?;
 
         // Bound registry growth: evict entries not seen for an hour. Peers
-        // reappear via the next discovery announcement or coordinator sync.
+        // reappear via the next LAN broadcast or Tailscale unicast announcement.
         let sweeper = registry.clone();
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(600));
@@ -67,17 +64,7 @@ impl P2PService {
             node,
             identity: Arc::new(identity),
             registry,
-            coordinator_addr: None,
-            coordinator_node_id: None,
         })
-    }
-
-    /// Configure the coordinator for cross-network relay. `coordinator_node_id` is the
-    /// coordinator's 64-hex Node ID, bound to the QUIC connection so a spoofed
-    /// "coordinator" cannot MITM relayed messages.
-    pub fn set_coordinator(&mut self, addr: SocketAddr, node_id: String) {
-        self.coordinator_addr = Some(addr);
-        self.coordinator_node_id = Some(node_id);
     }
 
     /// Connect directly to a known socket address.
@@ -133,33 +120,17 @@ impl P2PService {
         }
     }
 
-    /// Send a single request Message and receive a response.
-    ///
-    /// Tries direct connection first. If the peer is unknown or unreachable and a
-    /// coordinator is configured, falls back to relay automatically.
+    /// Send a single request Message and receive a response directly over QUIC
+    /// (LAN or Tailscale).
     pub async fn send_message(
         &self,
         node_id: &str,
         message: &Message,
     ) -> Result<Message> {
-        // Try direct first if we know the peer's address
-        if let Some(peer) = self.registry.get(node_id) {
-            match self.try_direct(peer.addr, message).await {
-                Ok(response) => return Ok(response),
-                Err(e) => warn!("[P2P] Direct to {} failed ({}), trying relay", node_id, e),
-            }
-        }
-
-        // Fall back to coordinator relay
-        match (self.coordinator_addr, self.coordinator_node_id.clone()) {
-            (Some(coord), Some(coord_id)) => {
-                coordinator::relay_message(coord, &coord_id, &self.node, node_id, message).await
-            }
-            _ => Err(crate::error::Np2pError::Network(format!(
-                "Peer {} unreachable and no coordinator configured (coordinator_node_id required)",
-                node_id
-            ))),
-        }
+        let peer = self.registry.get(node_id).ok_or_else(|| {
+            crate::error::Np2pError::Network(format!("Peer {} not in registry", node_id))
+        })?;
+        self.try_direct(peer.addr, message).await
     }
 
     async fn try_direct(&self, addr: SocketAddr, message: &Message) -> Result<Message> {

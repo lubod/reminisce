@@ -28,32 +28,46 @@ pub fn parse_node_override(s: &str) -> Result<(String, SocketAddr), String> {
 }
 
 /// Load the home server's P2P identity for CLI restore tools.
-/// Prefers `<p2p_data_dir>/node.key`; if absent, derives deterministically from
-/// `api_secret` matching the configured `p2p_identity_kdf` (`argon2id` or legacy).
+///
+/// When `deterministic` is `true`, always derives the identity from `api_secret`
+/// matching `kdf` (`Some("argon2id")` or legacy) so a stale `node.key` on disk
+/// never overrides the deterministic key.
+/// When `deterministic` is `false`, prefers `<p2p_data_dir>/node.key`; if absent,
+/// falls back to deriving deterministically from `api_secret` + `kdf`.
 pub fn load_cli_identity(
     p2p_data_dir: &str,
     api_secret: &str,
+    deterministic: bool,
     kdf: Option<&str>,
 ) -> Result<NodeIdentity, Box<dyn std::error::Error + Send + Sync>> {
     let path = PathBuf::from(p2p_data_dir).join("node.key");
-    if path.exists() {
+    if !deterministic && path.exists() {
         let bytes = std::fs::read(&path)
             .map_err(|e| format!("cannot read P2P identity {}: {}", path.display(), e))?;
         return Ok(NodeIdentity::from_secret_bytes(&bytes)?);
     }
     if api_secret.is_empty() {
-        return Err(format!(
-            "P2P identity key {} not found and --api-secret is empty",
-            path.display()
-        ).into());
+        return Err(if deterministic {
+            "p2p_deterministic_identity is enabled but api_secret_key is empty".to_string()
+        } else {
+            format!(
+                "P2P identity key {} not found and --api-secret is empty",
+                path.display()
+            )
+        }
+        .into());
     }
     match kdf {
         Some("argon2id") => {
-            eprintln!("node.key not found at {} — deriving P2P identity via argon2id from api_secret", path.display());
+            if !deterministic {
+                eprintln!("node.key not found at {} — deriving P2P identity via argon2id from api_secret", path.display());
+            }
             Ok(NodeIdentity::from_secret_hardened(api_secret))
         }
         _ => {
-            eprintln!("node.key not found at {} — deriving legacy P2P identity from api_secret", path.display());
+            if !deterministic {
+                eprintln!("node.key not found at {} — deriving legacy P2P identity from api_secret", path.display());
+            }
             Ok(NodeIdentity::from_secret(api_secret))
         }
     }
@@ -680,6 +694,46 @@ mod tests {
 
         let result = restore_segmented(full_shards, &[enc_size as i64], &key, 2, 1).unwrap();
         assert_eq!(result, original);
+    }
+
+    #[test]
+    fn load_cli_identity_deterministic_ignores_stale_node_key() {
+        let dir = std::env::temp_dir().join(format!("reminisce_id_det_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stale = NodeIdentity::generate();
+        std::fs::write(dir.join("node.key"), stale.signing_key.to_bytes()).unwrap();
+
+        let secret = "test-secret-for-deterministic-identity";
+        let expected_argon2 = NodeIdentity::from_secret_hardened(secret);
+        let loaded_argon2 = load_cli_identity(&dir.to_string_lossy(), secret, true, Some("argon2id")).unwrap();
+        assert_eq!(loaded_argon2.node_id(), expected_argon2.node_id());
+        assert_ne!(loaded_argon2.node_id(), stale.node_id());
+
+        let expected_legacy = NodeIdentity::from_secret(secret);
+        let loaded_legacy = load_cli_identity(&dir.to_string_lossy(), secret, true, None).unwrap();
+        assert_eq!(loaded_legacy.node_id(), expected_legacy.node_id());
+        assert_ne!(loaded_legacy.node_id(), stale.node_id());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_cli_identity_non_deterministic_prefers_node_key_file() {
+        let dir = std::env::temp_dir().join(format!("reminisce_id_file_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file_id = NodeIdentity::generate();
+        std::fs::write(dir.join("node.key"), file_id.signing_key.to_bytes()).unwrap();
+
+        let loaded = load_cli_identity(
+            &dir.to_string_lossy(),
+            "some-other-secret",
+            false,
+            Some("argon2id"),
+        )
+        .unwrap();
+        assert_eq!(loaded.node_id(), file_id.node_id());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // restore_file_with_fetcher tests that need a real DB live in

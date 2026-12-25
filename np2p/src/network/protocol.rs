@@ -21,45 +21,35 @@ pub enum Message {
     /// Periodic heartbeat to maintain NAT mappings and report status.
     Heartbeat { available_space_bytes: u64 },
 
-    /// Coordinator: register this node. Coordinator replies with PeerList.
-    RegisterNode { node_id: String, quic_port: u16, namespace: String },
-
-    /// Coordinator: request the current peer list. Coordinator replies with PeerList.
-    GetPeers { namespace: String },
-
-    /// Coordinator: list of known peers as ("node_id", "ip:port") pairs.
-    PeerList { peers: Vec<(String, String)> },
-
-    /// Relay: forward payload (bincode-serialized Message) to target node.
-    /// Coordinator replies with RelayResponse or Error.
-    RelayRequest { target_node_id: String, payload: Vec<u8> },
-
-    /// Relay: the response bytes (bincode-serialized Message) from the target.
-    RelayResponse { payload: Vec<u8> },
-
-    /// Tunnel: home server registers itself as the HTTP tunnel backend (step 1).
-    TunnelRegister { node_id: String },
-
-    /// Tunnel: coordinator sends a random nonce for the home server to sign (step 2).
-    TunnelChallenge { nonce: Vec<u8> },
-
-    /// Tunnel: home server replies with Ed25519 signature over the nonce (step 3).
-    TunnelChallengeResponse { signature: Vec<u8> },
-
-    /// Tunnel: coordinator acknowledges the tunnel registration (step 4).
-    TunnelAccepted,
-
-    /// Channel: storage node registers a persistent reverse channel for relay (step 1).
-    NodeChannelRegister { node_id: String },
-
-    /// Channel: coordinator sends nonce to sign (step 2).
-    NodeChannelChallenge { nonce: Vec<u8> },
-
-    /// Channel: storage node replies with Ed25519 signature (step 3).
-    NodeChannelChallengeResponse { signature: Vec<u8> },
-
-    /// Channel: coordinator accepts the channel registration (step 4).
-    NodeChannelAccepted,
+    // Variants 7..=19 were formerly coordinator/relay/tunnel/channel messages.
+    // Keep these placeholders in-place to preserve bincode wire indices (Error = 20,
+    // StoreShardStreamAck = 22, etc.) for existing running np2pd Raspberry Pi nodes.
+    #[doc(hidden)]
+    Reserved07,
+    #[doc(hidden)]
+    Reserved08,
+    #[doc(hidden)]
+    Reserved09,
+    #[doc(hidden)]
+    Reserved10,
+    #[doc(hidden)]
+    Reserved11,
+    #[doc(hidden)]
+    Reserved12,
+    #[doc(hidden)]
+    Reserved13,
+    #[doc(hidden)]
+    Reserved14,
+    #[doc(hidden)]
+    Reserved15,
+    #[doc(hidden)]
+    Reserved16,
+    #[doc(hidden)]
+    Reserved17,
+    #[doc(hidden)]
+    Reserved18,
+    #[doc(hidden)]
+    Reserved19,
 
     /// Generic error message.
     Error { code: u16, message: String },
@@ -122,7 +112,7 @@ pub enum Message {
 /// wire legitimately carries bulk payloads in single frames —
 ///   * `StoreShardChunk` messages up to 16 MiB (src/p2p_upload.rs CHUNK_MSG_SIZE,
 ///     which is documented as "kept safely under the protocol receive cap"),
-///   * relayed `RetrieveShardResponse` payloads for the largest single shard
+///   * `RetrieveShardResponse` payloads for the largest single shard
 ///     (~85 MB for a 256 MB file split into 3 data shards) plus bincode overhead.
 ///
 /// Peers are identity-authenticated, so this is a trust-boundary limit.

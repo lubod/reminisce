@@ -8,7 +8,7 @@
 //!
 //! Reused by the `disaster_recovery` CLI binary.
 
-use np2p::storage::{StorageEngine, DATA_SHARDS, TOTAL_SHARDS};
+use np2p::storage::StorageEngine;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -136,10 +136,14 @@ where
         .map_err(|e| format!("invalid encryption_key_hex: {}", e))?;
     let key = crate::utils::decrypt_key(&encrypted_key, api_secret)?;
 
-    let mut full_shards: Vec<Option<Vec<u8>>> = vec![None; TOTAL_SHARDS];
+    let data_shards = manifest.data_shards.max(1) as usize;
+    let parity_shards = manifest.parity_shards.max(0) as usize;
+    let total_shards = data_shards + parity_shards;
+
+    let mut full_shards: Vec<Option<Vec<u8>>> = vec![None; total_shards];
     for shard in &manifest.shards {
         let idx = shard.index;
-        if idx >= TOTAL_SHARDS {
+        if idx >= total_shards {
             continue;
         }
         let hash_bytes = match crate::p2p_restore::parse_shard_hash(&shard.shard_hash) {
@@ -154,15 +158,12 @@ where
     }
 
     let present = full_shards.iter().filter(|s| s.is_some()).count();
-    if present < DATA_SHARDS {
+    if present < data_shards {
         return Err(format!(
             "Only {}/{} shards available for snapshot {} — cannot restore (need ≥{})",
-            present, TOTAL_SHARDS, manifest.backup_hash, DATA_SHARDS
+            present, total_shards, manifest.backup_hash, data_shards
         ));
     }
-
-    let data_shards = manifest.data_shards.max(1) as usize;
-    let parity_shards = manifest.parity_shards.max(0) as usize;
 
     if manifest.segment_count <= 1 {
         StorageEngine::restore_from_backup(
@@ -186,7 +187,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use np2p::storage::{PARITY_SHARDS, StorageEngine};
+    use np2p::storage::{DATA_SHARDS, PARITY_SHARDS, TOTAL_SHARDS, StorageEngine};
     use std::collections::HashMap;
 
     const API_SECRET: &str = "test_master_secret";
@@ -342,5 +343,40 @@ mod tests {
     fn test_mesh_manifest_names() {
         assert_eq!(MESH_LATEST_MANIFEST, "reminisce:db-manifest:latest");
         assert_eq!(mesh_manifest_name("deadbeef"), "reminisce:db-manifest:deadbeef");
+    }
+
+    #[tokio::test]
+    async fn test_restore_custom_rs_params() {
+        let key = [0x55u8; 32];
+        let data = b"snapshot encoded with 2+1 reed-solomon";
+        let (shards, enc_size) = StorageEngine::process_for_backup(data, &key, &key, 2, 1).unwrap();
+        let encrypted_key = crate::utils::encrypt_key(&key, API_SECRET).unwrap();
+        let manifest = DbBackupManifest {
+            backup_hash: "customrs".to_string(),
+            created_at: "2026-01-01T00:00:00Z".to_string(),
+            size_bytes: data.len() as i64,
+            encrypted_size: enc_size as i64,
+            data_shards: 2,
+            parity_shards: 1,
+            segment_count: 1,
+            segment_enc_sizes: None,
+            encryption_key_hex: hex::encode(encrypted_key),
+            shards: shards.iter().enumerate().map(|(i, s)| ManifestShard {
+                index: i,
+                node_id: format!("node{}", i),
+                addr: "100.64.0.10:5050".to_string(),
+                shard_hash: blake3::hash(s).to_hex().to_string(),
+            }).collect(),
+        };
+
+        // Drop 1 shard; 2 of 3 remain — must still restore.
+        let partial: Vec<Vec<u8>> = vec![shards[0].clone(), shards[2].clone()];
+        let restored = restore_db_snapshot(&manifest, API_SECRET, fetcher_from(&partial)).await.unwrap();
+        assert_eq!(restored, data);
+
+        // Only 1 shard left — must fail with dynamic counts (1/3, need ≥2).
+        let too_few: Vec<Vec<u8>> = vec![shards[0].clone()];
+        let err = restore_db_snapshot(&manifest, API_SECRET, fetcher_from(&too_few)).await.unwrap_err();
+        assert!(err.contains("1/3") && err.contains("≥2"), "unexpected err: {}", err);
     }
 }

@@ -29,7 +29,7 @@ export CARGO_BUILD_JOBS
 DOCKER_LAST_BUILT=".docker-last-built"
 
 # All images docker-compose-build.yml can build.
-ALL_IMAGES="postgres reminisce client ai-server p2p-node coordinator"
+ALL_IMAGES="postgres reminisce client ai-server p2p-node"
 
 # List of all possible container names to avoid naming conflicts
 ALL_CONTAINERS="reminisce-dev-db reminisce-dev-geotagging reminisce-dev-ai-server reminisce-dev-server reminisce-dev-client p2p-dev-node-1 p2p-dev-node-2 p2p-dev-node-3 p2p-dev-node-4 p2p-dev-node-5"
@@ -68,17 +68,16 @@ docker_changed_services() {
         base="$(cat "$DOCKER_LAST_BUILT" 2>/dev/null || true)"
     fi
     changed="$(git diff --name-only "${base:+$base..}HEAD" 2>/dev/null || true) $(git ls-files --others --exclude-standard 2>/dev/null || true)"
-    local server=0 client=0 postgres=0 ai=0 p2p=0 coord=0 unknown=0 p
+    local server=0 client=0 postgres=0 ai=0 p2p=0 unknown=0 p
     while IFS= read -r p; do
         [ -z "$p" ] && continue
         case "$p" in
             src/*|Cargo.toml|Cargo.lock|Dockerfile) server=1 ;;
             np2p/*)                           server=1; p2p=1 ;;
-            coordinator/*)                    server=1; coord=1 ;;
             client/*)                         client=1 ;;
             ai/*)                             ai=1 ;;
             docker/Dockerfile.postgres|db/*)  postgres=1 ;;
-            docker/Dockerfile.p2p)            p2p=1; coord=1 ;;
+            docker/Dockerfile.p2p)            p2p=1 ;;
             docker/*|*)                       unknown=1 ;;
         esac
     done <<< "$changed"
@@ -92,7 +91,6 @@ docker_changed_services() {
     [ "$postgres" = "1" ] && out="$out postgres"
     [ "$ai" = "1" ]       && out="$out ai-server"
     [ "$p2p" = "1" ]      && out="$out p2p-node"
-    [ "$coord" = "1" ]    && out="$out coordinator"
     echo "$out"
 }
 

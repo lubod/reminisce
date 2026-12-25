@@ -210,6 +210,10 @@ geotagging_database_url: "postgres://postgres:postgres@geotagging-db:5432/geotag
 # Secret key for API authentication (auto-generated random 64-hex)
 api_secret_key: "$RANDOM_SECRET"
 
+# Deterministic P2P identity (Argon2id) — recover full RPi backup using only api_secret_key
+p2p_deterministic_identity: true
+p2p_identity_kdf: "argon2id"
+
 # Directory for storing uploaded images
 images_dir: "uploaded_images"
 

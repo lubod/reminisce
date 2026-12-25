@@ -96,36 +96,15 @@ pub struct Config {
     #[serde(default)]
     pub p2p_deterministic_identity: bool,
 
-    // P2P Storage — dynamic discovery
-    /// UDP port to listen on for LAN broadcast announcements from storage nodes.
+    // P2P Storage — dynamic discovery (LAN broadcast / Tailscale unicast write-in)
+    /// UDP port to listen on for LAN broadcast and Tailscale unicast announcements from storage nodes.
     #[serde(default = "default_p2p_discovery_port")]
     pub p2p_discovery_port: u16,
-    /// Coordinator QUIC address for cross-network peer discovery (e.g. 1.2.3.4:5055).
-    #[serde(default)]
-    pub p2p_coordinator_addr: Option<String>,
-    /// Coordinator's 64-hex Node ID (printed in the coordinator startup log).
-    /// Required when `p2p_coordinator_addr` is set — it is bound to the QUIC connection
-    /// so a spoofed "coordinator" cannot impersonate the real one.
-    #[serde(default)]
-    pub p2p_coordinator_node_id: Option<String>,
 
-    // Reverse tunnel — lets Android reach the home server through the VPS coordinator
-    /// Local port to expose through the coordinator tunnel (e.g. 28444 for nginx HTTPS).
-    #[serde(default)]
-    pub p2p_tunnel_local_port: Option<u16>,
-    /// Public URL that Android uses to reach this server via the tunnel
-    /// (e.g. https://vps-ip:8443). Included in the QR code.
-    #[serde(default)]
-    pub p2p_tunnel_public_url: Option<String>,
     /// Optional Tailscale URL or IP/hostname (e.g. "https://100.x.y.z:28443" or "100.x.y.z")
     /// to include in the Android setup QR code alongside the LAN URL.
     #[serde(default)]
     pub tailscale_url: Option<String>,
-
-    /// Namespace used when registering with / querying the coordinator.
-    /// Use different values for dev and production to avoid cross-contamination.
-    #[serde(default = "default_p2p_namespace")]
-    pub p2p_namespace: String,
 
     #[serde(default = "default_p2p_data_shards")]
     pub p2p_data_shards: usize,
@@ -291,10 +270,6 @@ fn warn_if_config_world_readable(path: &Path) {
 
 #[cfg(not(unix))]
 fn warn_if_config_world_readable(_path: &Path) {}
-
-fn default_p2p_namespace() -> String {
-    "default".to_string()
-}
 
 impl Config {
     pub fn from_file<P: AsRef<Path>>(path: P) -> Result<Self, Box<dyn std::error::Error>> {

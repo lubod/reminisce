@@ -7,7 +7,6 @@ import { logger } from "../utils/logger";
 interface ConnectionInfo {
     node_id: string;
     local_ip?: string;
-    tunnel_url?: string;
     tailscale_url?: string;
 }
 
@@ -60,9 +59,6 @@ export const AndroidConnectionQR = () => {
         const tsRaw = connectionInfo.tailscale_url.trim();
         const tsUrl = /^https?:\/\//i.test(tsRaw) ? tsRaw : `${protocol}//${tsRaw}${suffix}`;
         addEntry('Tailscale Network', tsUrl);
-    }
-    if (connectionInfo?.tunnel_url) {
-        addEntry('Remote (via VPS)', connectionInfo.tunnel_url);
     }
     if (urlEntries.length === 0) {
         addEntry('Server URL', window.location.origin);

@@ -7,7 +7,6 @@ use clap::Parser;
 use np2p::crypto::NodeIdentity;
 use np2p::network::{P2PService, ConnectionHandler};
 use np2p::network::discovery;
-use np2p::network::coordinator;
 use np2p::storage::DiskStorage;
 
 #[derive(Parser, Debug)]
@@ -38,20 +37,6 @@ struct Args {
     /// Also reads NP2P_ADVERTISE_IP.
     #[arg(long)]
     advertise_ip: Option<std::net::IpAddr>,
-
-    /// Coordinator QUIC address for cross-network discovery and relay (e.g. 1.2.3.4:5055)
-    #[arg(long)]
-    coordinator_addr: Option<SocketAddr>,
-
-    /// Coordinator's 64-hex Node ID (printed in the coordinator startup log).
-    /// Required when --coordinator-addr is set — it is bound to the QUIC connection so
-    /// a spoofed "coordinator" cannot impersonate the real one.
-    #[arg(long)]
-    coordinator_node_id: Option<String>,
-
-    /// Namespace for coordinator peer isolation (e.g. "production", "dev")
-    #[arg(long, default_value = "default")]
-    namespace: String,
 
     /// Authorized home server Node ID (hex format) allowed to store/retrieve shards.
     #[arg(long)]
@@ -119,7 +104,7 @@ async fn main() -> anyhow::Result<()> {
     let storage_path = args.data_dir.join("shards");
     let storage = DiskStorage::new(storage_path).await?;
 
-    let mut service = P2PService::new(args.listen, identity.clone()).await?;
+    let service = P2PService::new(args.listen, identity.clone()).await?;
     let quic_port = service.node().local_addr()?.port();
     info!("np2p daemon listening on {}", service.node().local_addr()?);
 
@@ -149,57 +134,20 @@ async fn main() -> anyhow::Result<()> {
         advertise_ip,
     );
     if announce_addrs.is_empty() {
-        info!("Broadcasting on discovery port {}", args.discovery_port);
+        info!("LAN broadcast discovery only on port {}", args.discovery_port);
     } else {
         info!(
-            "Broadcasting on discovery port {} + unicast write-in to {:?} (advertise_ip={:?})",
+            "LAN broadcast on port {} + unicast write-in (e.g. Tailscale) to {:?} (advertise_ip={:?})",
             args.discovery_port, announce_addrs, advertise_ip
         );
-    }
-
-    // Coordinator — for nodes on different networks
-    if let Some(addr) = args.coordinator_addr {
-        match args.coordinator_node_id.clone() {
-            Some(coord_node_id) => {
-                service.set_coordinator(addr, coord_node_id.clone());
-                coordinator::start_coordinator_client(
-                    addr,
-                    &coord_node_id,
-                    service.node().clone(),
-                    node_id_hex.clone(),
-                    Some(quic_port),
-                    service.registry.clone(),
-                    args.namespace.clone(),
-                );
-
-                // Reverse channel — so coordinator can relay messages to us even when behind NAT
-                np2p::network::channel::start_channel_client(
-                    addr,
-                    &coord_node_id,
-                    service.node().clone(),
-                    identity.clone(),
-                    storage.clone(),
-                    authorized_owner_id,
-                );
-            }
-            None => {
-                // Fail secure but stay useful: without the coordinator's Node ID we cannot
-                // verify its identity, so we skip coordinator/channel clients and run LAN-only
-                // rather than exiting the daemon.
-                warn!("--coordinator-addr is set but --coordinator-node-id is missing — cannot verify coordinator identity; running LAN-only (no coordinator/channel clients)");
-            }
-        }
-    } else {
-        info!("No coordinator configured — LAN discovery only");
     }
 
     let service = Arc::new(service);
     let identity_arc = Arc::new(identity);
 
     // Bound concurrently-handled inbound connections. Per-STREAM concurrency is
-    // additionally bounded globally by ConnectionHandler::inbound_stream_semaphore()
-    // (shared with the reverse-channel path), so neither connections nor streams
-    // can pile up without limit under load or attack.
+    // additionally bounded globally by ConnectionHandler::inbound_stream_semaphore(),
+    // so neither connections nor streams can pile up without limit under load or attack.
     const MAX_CONCURRENT_CONNECTIONS: usize = 64;
     let conn_sem = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_CONNECTIONS));
 

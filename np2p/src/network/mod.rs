@@ -4,9 +4,6 @@ pub mod handler;
 pub mod p2p_service;
 pub mod peer_registry;
 pub mod discovery;
-pub mod coordinator;
-pub mod tunnel;
-pub mod channel;
 pub mod utils;
 
 pub use transport::Node;

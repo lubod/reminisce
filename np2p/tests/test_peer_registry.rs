@@ -80,7 +80,7 @@ fn private_ip_not_overwritten_by_public_ip() {
     let wan_addr: SocketAddr = "203.0.113.1:5050".parse().unwrap();
 
     r.upsert("node_lan".into(), lan_addr);
-    r.upsert("node_lan".into(), wan_addr); // coordinator tries to overwrite with public IP
+    r.upsert("node_lan".into(), wan_addr); // public announcement must not overwrite LAN primary
 
     let p = r.get("node_lan").unwrap();
     assert_eq!(p.addr, lan_addr, "LAN address should be preserved over public address");
@@ -227,4 +227,24 @@ fn lan_and_tailscale_dual_path_retains_both_for_reverse_lookup() {
     assert_eq!(r.get("node_dual").unwrap().addr, lan_addr);
     assert_eq!(r.find_by_addr(lan_addr).as_deref(), Some("node_dual"));
     assert_eq!(r.find_by_addr(ts_addr).as_deref(), Some("node_dual"));
+}
+
+#[test]
+fn upsert_override_replaces_lan_with_tailscale_and_public() {
+    let r = PeerRegistry::new();
+    let lan_addr: SocketAddr = "192.168.1.155:5050".parse().unwrap();
+    let ts_addr: SocketAddr = "100.64.0.6:5050".parse().unwrap();
+    let wan_addr: SocketAddr = "203.0.113.9:5050".parse().unwrap();
+
+    r.upsert("node_ov".into(), lan_addr);
+    assert_eq!(r.get("node_ov").unwrap().addr, lan_addr);
+
+    r.upsert_override("node_ov".into(), ts_addr);
+    assert_eq!(r.get("node_ov").unwrap().addr, ts_addr);
+
+    r.upsert_override("node_ov".into(), wan_addr);
+    assert_eq!(r.get("node_ov").unwrap().addr, wan_addr);
+
+    assert_eq!(r.find_by_addr(ts_addr).as_deref(), Some("node_ov"));
+    assert_eq!(r.find_by_addr(wan_addr).as_deref(), Some("node_ov"));
 }

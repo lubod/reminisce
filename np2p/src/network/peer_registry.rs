@@ -153,6 +153,32 @@ impl PeerRegistry {
         );
     }
 
+    /// Unconditionally sets `addr` as the primary address for `node_id`
+    /// (bypassing `ip_tier` and `LAN_PRIMARY_HOLD_SECS`), while still enforcing
+    /// the admission allow-list. Used for explicit CLI `--node` overrides (for
+    /// example, forcing a Tailscale IP over a stale LAN address in a manifest).
+    pub fn upsert_override(&self, node_id: String, addr: SocketAddr) {
+        if !self.admission.allows(&node_id) {
+            tracing::warn!(
+                "[REGISTRY] Refused unlisted peer {} at {} (admission allow-list active)",
+                node_id, addr
+            );
+            return;
+        }
+        let now = Instant::now();
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        state.known_addrs.insert(addr, (node_id.clone(), now));
+        state.primary_seen.insert(node_id.clone(), now);
+        state.peers.insert(
+            node_id.clone(),
+            PeerInfo {
+                node_id,
+                addr,
+                last_seen: now,
+            },
+        );
+    }
+
     pub fn remove_stale(&self, timeout_secs: u64) {
         let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
         let RegistryState {

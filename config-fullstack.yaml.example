@@ -20,11 +20,13 @@ api_secret_key: "CHANGE_ME_run_openssl_rand_base64_32"
 images_dir: "/app/uploaded_images"
 videos_dir: "/app/uploaded_videos"
 
-# P2P Configuration
+# P2P Configuration (LAN broadcast + Tailscale unicast write-in)
 p2p_data_dir: "/app/data/p2p"
-# Coordinator address — storage nodes register here and are discovered automatically
-p2p_coordinator_addr: "127.0.0.1:5055"
-p2p_namespace: "production"
+# Derive P2P identity from api_secret_key using Argon2id so full-disk-loss recovery
+# from RPi backups requires only api_secret_key (no separate node.key backup needed).
+# NOTE: changing these values produces a new node_id — re-pin --authorized-node-id on RPis.
+p2p_deterministic_identity: true
+p2p_identity_kdf: "argon2id"
 # Optional Tailscale URL or IP/hostname (e.g. "https://100.x.y.z:28443" or "https://my-server.tail1234.ts.net:28443")
 # Included in the Android Setup QR code for Tailscale VPN access.
 # tailscale_url: "https://100.x.y.z:28443"
@@ -50,10 +52,7 @@ environment: "production"
 #   - <64-hex-home-server-node-id>
 #   - <64-hex-storage-node-id>
 #
-# Memory-hard identity derivation. WARNING: changes your node_id;
-# re-pair storage nodes when switching. Default: legacy (fast hash).
-# p2p_identity_kdf: argon2id
-#
+# Identity KDF is configured above under P2P Configuration (defaulting to argon2id).
 # Extra CORS origins (the SPA is same-origin; usually leave empty).
 # cors_allowed_origins:
 #   - https://photos.example.com

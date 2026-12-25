@@ -105,113 +105,16 @@ fn rt_heartbeat() {
 }
 
 #[test]
-fn rt_register_node() {
-    let msg = Message::RegisterNode {
-        node_id: "test-node-id".into(),
-        quic_port: 5050,
-        namespace: "home".into(),
-    };
-    let rt = roundtrip(&msg);
-    if let Message::RegisterNode { node_id, quic_port, namespace } = rt {
-        assert_eq!(node_id, "test-node-id");
-        assert_eq!(quic_port, 5050);
-        assert_eq!(namespace, "home");
-    } else { panic!("wrong variant"); }
-}
+fn wire_indices_remain_stable_after_coordinator_removal() {
+    let err_bytes = bincode::serialize(&Message::Error {
+        code: 404,
+        message: String::new(),
+    })
+    .unwrap();
+    assert_eq!(&err_bytes[0..4], &20u32.to_le_bytes());
 
-#[test]
-fn rt_get_peers() {
-    let msg = Message::GetPeers { namespace: "home".into() };
-    let rt = roundtrip(&msg);
-    if let Message::GetPeers { namespace } = rt {
-        assert_eq!(namespace, "home");
-    } else { panic!("wrong variant"); }
-}
-
-#[test]
-fn rt_peer_list() {
-    let peers = vec![
-        ("node_a".to_string(), "192.168.1.1:5050".to_string()),
-        ("node_b".to_string(), "192.168.1.2:5050".to_string()),
-    ];
-    let msg = Message::PeerList { peers: peers.clone() };
-    let rt = roundtrip(&msg);
-    if let Message::PeerList { peers: p } = rt {
-        assert_eq!(p, peers);
-    } else { panic!("wrong variant"); }
-}
-
-#[test]
-fn rt_relay_request() {
-    let payload = bincode::serialize(&Message::Heartbeat { available_space_bytes: 0 }).unwrap();
-    let msg = Message::RelayRequest { target_node_id: "target".into(), payload: payload.clone() };
-    let rt = roundtrip(&msg);
-    if let Message::RelayRequest { target_node_id, payload: p } = rt {
-        assert_eq!(target_node_id, "target");
-        assert_eq!(p, payload);
-    } else { panic!("wrong variant"); }
-}
-
-#[test]
-fn rt_relay_response() {
-    let payload = vec![7u8; 32];
-    let msg = Message::RelayResponse { payload: payload.clone() };
-    let rt = roundtrip(&msg);
-    if let Message::RelayResponse { payload: p } = rt {
-        assert_eq!(p, payload);
-    } else { panic!("wrong variant"); }
-}
-
-#[test]
-fn rt_tunnel_register() {
-    let msg = Message::TunnelRegister { node_id: "home-server".into() };
-    let rt = roundtrip(&msg);
-    if let Message::TunnelRegister { node_id } = rt {
-        assert_eq!(node_id, "home-server");
-    } else { panic!("wrong variant"); }
-}
-
-#[test]
-fn rt_tunnel_challenge() {
-    let nonce = vec![1u8, 2, 3, 4, 5, 6, 7, 8];
-    let msg = Message::TunnelChallenge { nonce: nonce.clone() };
-    let rt = roundtrip(&msg);
-    if let Message::TunnelChallenge { nonce: n } = rt {
-        assert_eq!(n, nonce);
-    } else { panic!("wrong variant"); }
-}
-
-#[test]
-fn rt_tunnel_challenge_response() {
-    let sig = vec![0xAAu8; 64];
-    let msg = Message::TunnelChallengeResponse { signature: sig.clone() };
-    let rt = roundtrip(&msg);
-    if let Message::TunnelChallengeResponse { signature } = rt {
-        assert_eq!(signature, sig);
-    } else { panic!("wrong variant"); }
-}
-
-#[test]
-fn rt_tunnel_accepted() {
-    let msg = Message::TunnelAccepted;
-    let rt = roundtrip(&msg);
-    assert!(matches!(rt, Message::TunnelAccepted));
-}
-
-#[test]
-fn rt_node_channel_register() {
-    let msg = Message::NodeChannelRegister { node_id: "storage-node".into() };
-    let rt = roundtrip(&msg);
-    if let Message::NodeChannelRegister { node_id } = rt {
-        assert_eq!(node_id, "storage-node");
-    } else { panic!("wrong variant"); }
-}
-
-#[test]
-fn rt_node_channel_accepted() {
-    let msg = Message::NodeChannelAccepted;
-    let rt = roundtrip(&msg);
-    assert!(matches!(rt, Message::NodeChannelAccepted));
+    let ack_bytes = bincode::serialize(&Message::StoreShardStreamAck { ready: true }).unwrap();
+    assert_eq!(&ack_bytes[0..4], &22u32.to_le_bytes());
 }
 
 #[test]

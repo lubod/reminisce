@@ -38,7 +38,7 @@ pub async fn db_backup_loop(
     info!("DB Backup Worker started (interval={}s, retention={})",
         config.workers.db_backup_interval_secs, config.workers.db_backup_retention_count);
 
-    // Give LAN/coordinator discovery time to register storage nodes before first run.
+    // Give LAN/Tailscale discovery time to register storage nodes before first run.
     tokio::time::sleep(Duration::from_secs(30)).await;
 
     let interval = Duration::from_secs(config.workers.db_backup_interval_secs.max(60));

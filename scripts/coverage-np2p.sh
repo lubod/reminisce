@@ -9,9 +9,8 @@
 # counting to keep catching real regressions without penalizing test hygiene.
 #
 # Measures the np2p library + integration tests. The daemon binary (bin/main.rs)
-# is excluded from the metric — it is runtime glue that tries to open the live
-# coordinator websocket relay and is not unit-testable, mirroring how the
-# backend gate excludes its bin targets.
+# is excluded from the metric — it is runtime glue that starts the live
+# UDP discovery / QUIC daemon loop, mirroring how the backend gate excludes its bin targets.
 set -euo pipefail
 
 THRESHOLD="${1:-${COVERAGE_NP2P:-78}}"

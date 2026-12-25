@@ -7,8 +7,7 @@
 #   API:      http://localhost:8080
 #
 # Discovery:
-#   - LAN: storage nodes broadcast UDP on port 5066; main server listens
-#   - Cross-network: coordinator on port 5055
+#   - LAN broadcast / Tailscale unicast write-in on UDP port 5066; main server listens
 
 services:
   # === DATABASES ===
@@ -84,18 +83,6 @@ services:
       - "video"
     restart: unless-stopped
 
-  # === P2P COORDINATOR ===
-  # Lightweight registry for cross-network discovery.
-  # In production, run this on a VPS instead.
-  coordinator:
-    image: lubod/reminisce-coordinator:latest
-    container_name: reminisce-dev-coordinator
-    network_mode: host
-    # On VPS: add --tls-cert /etc/letsencrypt/live/dnet.openreminisce.org/fullchain.pem
-    #              --tls-key /etc/letsencrypt/live/dnet.openreminisce.org/privkey.pem
-    command: coordinator --listen 0.0.0.0:5055 --tunnel-port 8443
-    restart: unless-stopped
-
   # === REMINISCE SERVER ===
   reminisce:
     image: lubod/reminisce:latest
@@ -128,8 +115,6 @@ services:
             --allow-unpinned
             --data-dir /data
             --discovery-port 5066
-            --coordinator-addr 127.0.0.1:5055
-            --namespace dev
     volumes:
       - p2p_dev_data_1:/data
     restart: unless-stopped
@@ -143,8 +128,6 @@ services:
             --allow-unpinned
             --data-dir /data
             --discovery-port 5066
-            --coordinator-addr 127.0.0.1:5055
-            --namespace dev
     volumes:
       - p2p_dev_data_2:/data
     restart: unless-stopped
@@ -158,8 +141,6 @@ services:
             --allow-unpinned
             --data-dir /data
             --discovery-port 5066
-            --coordinator-addr 127.0.0.1:5055
-            --namespace dev
     volumes:
       - p2p_dev_data_3:/data
     restart: unless-stopped
@@ -173,8 +154,6 @@ services:
             --allow-unpinned
             --data-dir /data
             --discovery-port 5066
-            --coordinator-addr 127.0.0.1:5055
-            --namespace dev
     volumes:
       - p2p_dev_data_4:/data
     restart: unless-stopped
@@ -188,8 +167,6 @@ services:
             --allow-unpinned
             --data-dir /data
             --discovery-port 5066
-            --coordinator-addr 127.0.0.1:5055
-            --namespace dev
     volumes:
       - p2p_dev_data_5:/data
     restart: unless-stopped

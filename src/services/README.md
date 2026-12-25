@@ -33,7 +33,7 @@ HTTP API handlers grouped by feature domain. All REST endpoints exposed by Remin
 | [media.rs](file:///Users/ldr/work/reminisce/src/services/media.rs) | Core media gallery CRUD, pagination, streaming, deletion |
 | [observability.rs](file:///Users/ldr/work/reminisce/src/services/observability.rs) | In-app observability API: logs, alerts, errors, and AI GPU status (`/admin/gpu`) |
 | [p2p_restore.rs](file:///Users/ldr/work/reminisce/src/services/p2p_restore.rs) | Trigger p2p node network restore for missing media |
-| [p2p_status.rs](file:///Users/ldr/work/reminisce/src/services/p2p_status.rs) | P2P network topology, node status, shard stats, Android QR connection info (`local_ip`, `tailscale_url`, `tunnel_url`) |
+| [p2p_status.rs](file:///Users/ldr/work/reminisce/src/services/p2p_status.rs) | P2P network topology, node status, shard stats, Android QR connection info (`local_ip`, `tailscale_url`) |
 | [person.rs](file:///Users/ldr/work/reminisce/src/services/person.rs) | Person profile management, face clustering & naming |
 | [pool_stats.rs](file:///Users/ldr/work/reminisce/src/services/pool_stats.rs) | DB connection pool metrics and active pool telemetry |
 | [quality.rs](file:///Users/ldr/work/reminisce/src/services/quality.rs) | Media quality score assessment queries |

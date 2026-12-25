@@ -60,11 +60,8 @@ Copy `config-fullstack.yaml.example` to `config-fullstack.yaml`. Required fields
 | `videos_dir` | Yes | Absolute path where uploaded videos are stored |
 | `ai_grpc_url` | Yes | AI service gRPC URL for all inference (default `http://localhost:50051`; use `http://ai-server:50051` when the backend runs inside the compose network). Legacy `embedding_service_url`/`face_service_url` were removed. |
 | `p2p_data_dir` | Yes | Directory for P2P node identity and shard storage |
-| `p2p_namespace` | Yes | Namespace to isolate peer groups (e.g. `production`, `home`) |
 | `port` | No | HTTP listen port (default `8080`) |
-| `p2p_coordinator_addr` | No | `host:port` of coordinator for WAN peer discovery |
-| `p2p_coordinator_node_id` | Required with `p2p_coordinator_addr` | The coordinator's 64-hex Node ID (printed in the coordinator startup log). Bound to the QUIC connection so a spoofed coordinator cannot impersonate the real one. If set without `p2p_coordinator_addr` it is ignored; if `p2p_coordinator_addr` is set without it, coordinator/tunnel use is disabled with a clear error. |
-| `p2p_discovery_port` | No | UDP port for LAN peer discovery broadcasts (default `5066`) |
+| `p2p_discovery_port` | No | UDP port for LAN broadcast and Tailscale unicast discovery announcements (default `5066`) |
 | `tailscale_url` | No | Optional Tailscale URL or IP/hostname (e.g. `https://100.x.y.z:28443` or `https://server.tail123.ts.net:28443`) included in the Android setup QR code (`TAILSCALE_URL` / `TAILSCALE_IP` env fallback) |
 | `p2p_deterministic_identity` | No | Derive P2P node identity from `api_secret_key` (default `false`). Enables true full-disk-loss recovery but changes node_id — use for new setups |
 | `p2p_allowed_node_ids` | No | **Mesh admission allow-list.** Only these storage-node IDs (64-hex) may receive shards; empty = open admission with a loud startup warning. List your Pi/home-server IDs here |
@@ -72,7 +69,6 @@ Copy `config-fullstack.yaml.example` to `config-fullstack.yaml`. Required fields
 | `cors_allowed_origins` | No | Extra CORS origins beyond same-origin. Empty = same-origin only (the SPA behind nginx never needs more) |
 | `rate_limit_trusted_proxies` | No | Peer IPs whose `X-Real-IP`/`X-Forwarded-For` may override the rate-limit key (your nginx host). Loopback is always trusted; RFC1918 is **not** implicitly trusted |
 | `db_pool_max_size` / `db_pool_min_size` | No | Per-pool connection budget (defaults 50/10; three pools exist — keep total under Postgres `max_connections`). Note: deadpool grows lazily to max; min is informational |
-| `p2p_tunnel_local_port` | No | Local HTTP port the reverse tunnel should forward to |
 | `otlp_endpoint` | No | OpenTelemetry OTLP gRPC endpoint for distributed tracing |
 | `environment` | No | Label for tracing spans (`production`, `dev`) |
 
@@ -126,22 +122,22 @@ Each Pi runs the `np2p` daemon binary (`np2pd`):
 cargo build --release --bin np2pd
 scp target/release/np2pd pi@192.168.1.x:/usr/local/bin/
 
-# On the Pi — pin the home server as the ONLY allowed owner (recommended):
+# On the Pi — pin the home server as the ONLY allowed owner (recommended).
+# Add --announce-addr <home-tailscale-ip>:5066 when connecting over Tailscale:
 np2pd --data-dir /mnt/disk/p2p \
-  --coordinator-addr yourcoordinator.example.com:5055 \
-  --coordinator-node-id <64-hex-coordinator-node-id> \
+  --announce-addr <home-tailscale-ip>:5066 \
   --authorized-node-id <64-hex-home-server-node-id>
 ```
 
 > **Security: storage nodes FAIL CLOSED.** `np2pd` refuses to start without
 > `--authorized-node-id` **or** an explicit `--allow-unpinned` opt-in. Prefer pinning:
 > an unpinned node accepts self-signed store/retrieve/delete tokens from any node. To
-> find the home server's node id, check `${p2p_data_dir}/node_id.txt` on the server (or
-> its startup log).
+> find the home server's node id (for `--authorized-node-id`), run
+> `disaster_recovery node-id --config config.yaml` or check `${p2p_data_dir}/node_id.txt`
+> on the server (or its startup log). When `p2p_deterministic_identity: true` is set,
+> both `node.key` and `node_id.txt` are kept automatically synced with the derived key.
 
-The home server will auto-discover Pi nodes via LAN UDP broadcast (`p2p_discovery_port`) or via the coordinator for WAN. `--coordinator-node-id` is mandatory whenever `--coordinator-addr` is used (identity binding); the value is printed in the coordinator's startup log. On the home server, set `p2p_coordinator_node_id` in the config (see the table above).
-
-> **Coordinator tunnel**: on the VPS, register the home server as the tunnel backend with `--allowed-tunnel-node-id <home-server-node-id>` (refused by default). Never rely on the old "any node may register" default; if you must, pass `--allow-any-tunnel` explicitly.
+The home server auto-discovers Pi nodes via LAN UDP broadcast (`p2p_discovery_port`) or via signed Tailscale unicast write-in (`--announce-addr`).
 
 #### Docker-based nodes (Raspberry Pi fleet)
 
@@ -157,11 +153,9 @@ cd ~/reminisce-node && docker compose pull && docker compose up -d
 
 > The runtime images run as **uid 10001** — if `/data` is a bind mount, `chown -R 10001:10001` it once after adopting this image or the node will loop on `Permission denied`.
 
-> **Coordinator admission**: pass `--allowed-node <64-hex>` once per trusted node (home server + every Pi). Without any flag the coordinator still accepts identity-verified registrations but logs `[COORD] Node admission OPEN`; unlisted nodes get `403 "Node not allowed"` once the list is non-empty.
-
 ## Tailscale Deployment (Android + Backup RPi Write-In)
 
-If your home server, Android phone, and backup Raspberry Pi are on the same Tailscale tailnet, you do **not** need a public VPS coordinator:
+When your home server, Android phone, and backup Raspberry Pi are on the same Tailscale tailnet, all discovery, backup, and remote app access happen directly over WireGuard:
 
 ### 1. Home Reminisce Server
 The home server already listens on `0.0.0.0:5066/udp` (for storage-node discovery) and exposes HTTPS via nginx on port `28443`.

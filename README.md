@@ -55,7 +55,7 @@ cd reminisce
 cp config-fullstack.yaml.example config-fullstack.yaml
 # Edit config-fullstack.yaml:
 #   - Set api_secret_key (generate: openssl rand -base64 32)
-#   - Set p2p_coordinator_addr to your coordinator's address
+#   - Optionally set tailscale_url (e.g. https://100.x.y.z:28443) for remote Android access
 
 # 3. Pull and start
 docker compose up -d

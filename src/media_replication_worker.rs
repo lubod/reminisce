@@ -63,7 +63,7 @@ async fn replicate_all(
     config: &Config,
     p2p_service: &Arc<P2PService>,
 ) -> Result<bool, String> {
-    // Use dynamically discovered peers from the in-memory registry (LAN + coordinator)
+    // Use dynamically discovered peers from the in-memory registry (LAN + Tailscale)
     let nodes: Vec<(String, SocketAddr)> = p2p_service.registry.all()
         .into_iter()
         .map(|p| (p.node_id, p.addr))

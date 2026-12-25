@@ -31,6 +31,9 @@ struct Args {
     #[arg(long, help = "Directory containing node.key (overrides config p2p_data_dir)")]
     p2p_data_dir: Option<String>,
 
+    #[arg(long, default_value_t = false, help = "Derive P2P identity deterministically from api_secret (ignores node.key; also enabled by config p2p_deterministic_identity: true)")]
+    deterministic: bool,
+
     #[arg(long, help = "Identity KDF override ('argon2id' or 'legacy'; defaults to config p2p_identity_kdf)")]
     identity_kdf: Option<String>,
 
@@ -57,11 +60,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let p2p_data_dir = args.p2p_data_dir
         .or_else(|| cfg.as_ref().map(|c| c.p2p_data_dir.clone()))
         .unwrap_or_else(|| "p2p_data".to_string());
+    let deterministic = args.deterministic
+        || cfg.as_ref().map(|c| c.p2p_deterministic_identity).unwrap_or(false);
     let identity_kdf = args.identity_kdf
         .or_else(|| cfg.as_ref().and_then(|c| c.p2p_identity_kdf.clone()));
 
     let pool = create_pool(&db_url).map_err(|e| e.to_string())?;
-    let identity = load_cli_identity(&p2p_data_dir, &api_secret, identity_kdf.as_deref())?;
+    let identity = load_cli_identity(&p2p_data_dir, &api_secret, deterministic, identity_kdf.as_deref())?;
     let p2p_service = Arc::new(
         P2PService::new("0.0.0.0:0".parse()?, identity).await?
     );
@@ -88,7 +93,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
     }
     for (node_id, addr) in &args.nodes {
-        p2p_service.registry.upsert(node_id.clone(), *addr);
+        p2p_service.registry.upsert_override(node_id.clone(), *addr);
     }
 
     let out_dir = Path::new(&args.output);

@@ -121,7 +121,7 @@ stream images through the host's LXD socket — dramatically faster than `docker
 ```bash
 # On the LXD host (not inside the container)
 /home/ldr/docker-sync.sh                 # sync all Reminisce images dev -> prod
-/home/ldr/docker-sync.sh remind client   # only specific images (names: postgres reminiscent client ai-server p2p-node coordinator)
+/home/ldr/docker-sync.sh remind client   # only specific images (names: postgres reminiscent client ai-server p2p-node)
 /home/ldr/docker-sync.sh --list          # show images available in dev
 ```
 
