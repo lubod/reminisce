@@ -84,6 +84,16 @@ export interface ThumbnailsResponse {
     limit: number;
 }
 
+function buildImageUrl(hash: string, orientation?: number | null, maxDim?: number): string {
+    const params = new URLSearchParams();
+    if (maxDim !== undefined) params.set("max_dim", String(maxDim));
+    if (orientation != null && orientation >= 1 && orientation <= 8) {
+        params.set("o", String(orientation));
+    }
+    const qs = params.toString();
+    return qs ? `/api/image/${hash}?${qs}` : `/api/image/${hash}`;
+}
+
 export class MediaStore {
     rootStore: RootStore;
     
@@ -680,7 +690,9 @@ export class MediaStore {
         if (!item) return;
 
         try {
-            const url = item.media_type === 'video' ? `/api/video/${item.hash}` : `/api/image/${item.hash}`;
+            const url = item.media_type === 'video'
+                ? `/api/video/${item.hash}`
+                : buildImageUrl(item.hash, item.orientation);
             runInAction(() => {
                 this.fullMediaUrl = url;
             });
@@ -699,7 +711,9 @@ export class MediaStore {
         const item = this.activeLightboxItems[index];
         if (!item) return;
         try {
-            const url = item.media_type === 'video' ? `/api/video/${item.hash}` : `/api/image/${item.hash}`;
+            const url = item.media_type === 'video'
+                ? `/api/video/${item.hash}`
+                : buildImageUrl(item.hash, item.orientation);
             runInAction(() => { this.comparisonMediaUrl = url; });
         } catch (error) { logger.error("Failed to load comparison", error); }
     };
@@ -1020,14 +1034,15 @@ export class MediaStore {
             const params = new URLSearchParams();
             if (starredOnly) params.append('starred_only', 'true');
             if (labelIds.length > 0) params.append('label_ids', labelIds.join(','));
-            const response = await axios.get<{hash: string, name: string, created_at: string, place?: string}>(`/image/random?${params.toString()}`);
+            const response = await axios.get<{hash: string, name: string, created_at: string, place?: string, orientation?: number | null}>(`/image/random?${params.toString()}`);
             const item = response.data;
             return {
                 hash: item.hash,
                 name: item.name,
                 created_at: item.created_at,
                 place: item.place,
-                thumbnailUrl: `/api/image/${item.hash}`
+                orientation: item.orientation ?? undefined,
+                thumbnailUrl: buildImageUrl(item.hash, item.orientation, 1920),
             };
         } catch (error) {
             logger.error("Failed to fetch random image for presentation", error);

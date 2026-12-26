@@ -58,6 +58,7 @@ export const PresentationMode = observer(() => {
     const showTimeRef = useRef(showTime);
     showTimeRef.current = showTime;
     const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const consecutiveErrorsRef = useRef(0);
 
     // Ensure we exit fullscreen state and clean up timers on unmount
     useEffect(() => {
@@ -131,6 +132,14 @@ export const PresentationMode = observer(() => {
         init();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [starredOnly, selectedLabelIds]);
+
+    // Non-blocking preload of the next slide so browser cache is warm before transition.
+    useEffect(() => {
+        const url = nextImage?.thumbnailUrl;
+        if (!url) return;
+        const preloader = new Image();
+        preloader.src = url;
+    }, [nextImage?.thumbnailUrl]);
 
     // Timer logic
     useEffect(() => {
@@ -267,8 +276,32 @@ export const PresentationMode = observer(() => {
                         src={currentImage.thumbnailUrl} 
                         alt={currentImage.name}
                         onLoad={(e) => {
+                            consecutiveErrorsRef.current = 0;
                             const img = e.currentTarget;
                             setOrientation(img.naturalWidth > img.naturalHeight ? 'landscape' : 'portrait');
+                        }}
+                        onError={() => {
+                            consecutiveErrorsRef.current += 1;
+                            if (consecutiveErrorsRef.current > 5) return;
+                            logger.error(`Failed to load presentation image: ${currentImage.hash}`);
+                            if (nextImage) {
+                                setCurrentImage(nextImage);
+                                setZoomDirection(Math.random() > 0.5 ? 'in' : 'out');
+                                setNextImage(null);
+                                setOpacity(1);
+                                setTimeLeft(showTimeRef.current);
+                                void fetchNext();
+                            } else {
+                                void (async () => {
+                                    const replacement = await mediaStore.fetchRandomImage(starredOnly, selectedLabelIds);
+                                    if (replacement) {
+                                        setCurrentImage(replacement);
+                                        setZoomDirection(Math.random() > 0.5 ? 'in' : 'out');
+                                        setOpacity(1);
+                                        setTimeLeft(showTimeRef.current);
+                                    }
+                                })();
+                            }
                         }}
                         style={{
                             opacity,

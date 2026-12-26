@@ -543,7 +543,7 @@ describe("MediaStore lightbox", () => {
         const s = makeStore();
         const result = await s.fetchRandomImage();
         expect(result?.hash).toBe("rnd");
-        expect(result?.thumbnailUrl).toBe("/api/image/rnd");
+        expect(result?.thumbnailUrl).toBe("/api/image/rnd?max_dim=1920");
     });
 
     it("fetchRandomImage returns null on failure", async () => {
@@ -726,5 +726,34 @@ describe("MediaStore updateImageOrientation and updateImagePlace", () => {
         await s.updateImagePlace("h1", null);
         expect(s.imageMetadata.place).toBeNull();
         expect(s.allMedia[0].place).toBeUndefined();
+    });
+
+    it("fetchRandomImage requests display-sized max_dim=1920 URL with orientation when present", async () => {
+        const s = makeStore();
+        const plain = await s.fetchRandomImage();
+        expect(plain?.thumbnailUrl).toBe("/api/image/rnd?max_dim=1920");
+
+        api.handlers.unshift({
+            verb: "get",
+            re: /^\/image\/random$/,
+            fn: () => ({ data: { hash: "rnd2", name: "rnd2.jpg", created_at: "2024-01-01T00:00:00Z", place: "Bratislava", orientation: 6 }, status: 200 }),
+        });
+        const rotated = await s.fetchRandomImage();
+        expect(rotated?.orientation).toBe(6);
+        expect(rotated?.thumbnailUrl).toBe("/api/image/rnd2?max_dim=1920&o=6");
+    });
+
+    it("loadFullMedia includes orientation query param for rotated images", async () => {
+        const s = makeStore();
+        s.allMedia = [
+            item({ hash: "h_rot", media_type: "image", orientation: 6 }),
+            item({ hash: "h_vid", media_type: "video", orientation: 6 }),
+        ];
+
+        await s.loadFullMedia(0);
+        expect(s.fullMediaUrl).toBe("/api/image/h_rot?o=6");
+
+        await s.loadFullMedia(1);
+        expect(s.fullMediaUrl).toBe("/api/video/h_vid");
     });
 });

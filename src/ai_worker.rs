@@ -321,10 +321,11 @@ async fn process_files(pool: web::Data<MainDbPool>, config: web::Data<Config>) -
     }
 
     // 2.5. HIGH-MEDIUM PRIORITY: AI-fallback orientation detection
-    // Only for images with NO EXIF (exif column NULL means the file carries no EXIF to
-    // read orientation from) that have not yet been detected. The classifier result is
-    // stored as an EXIF orientation value so the serving/thumbnail pipeline right the
-    // photo (see media.rs inject_exif_orientation).
+    // Only for EXIF-less photographs that have not yet been scanned.
+    // - EXIF-bearing photos are excluded: modern phones physically bake rotation
+    //   into pixels and omit Orientation or store 0 (ORIENTATION_UNDEFINED).
+    // - PNG/GIF/WebP/SVG, screenshots, and WhatsApp images are excluded because
+    //   their pixels are already upright (and graphics trigger BEiT false positives).
     if enable_orientation_detection && all_tasks_to_process.len() < total_batch_limit {
         let room_left = total_batch_limit - all_tasks_to_process.len();
         let orientation_rows = client
@@ -333,12 +334,12 @@ async fn process_files(pool: web::Data<MainDbPool>, config: web::Data<Config>) -
                  FROM images
                  WHERE verification_status = 1
                    AND deleted_at IS NULL
+                   AND exif IS NULL
                    AND (orientation IS NULL OR orientation NOT BETWEEN 1 AND 8)
                    AND orientation_detected_at IS NULL
-                   -- orientation IS NULL already implies the file's own EXIF had no
-                   -- usable Orientation tag (ingest copies it when present), so
-                   -- EXIF-bearing photos with missing tags are scanned as well.
-                   AND lower(ext) != 'svg'
+                   AND lower(ext) NOT IN ('svg', 'png', 'gif', 'webp')
+                   AND name NOT ILIKE '%screenshot%'
+                   AND name NOT ILIKE '%whatsapp%'
                  ORDER BY created_at ASC LIMIT $1",
                 &[&(room_left as i64)],
             )
@@ -986,10 +987,19 @@ async fn process_face_detection(
     crate::services::face_detection::store_faces(hash, user_id, faces, client).await
 }
 
-/// Minimum softmax confidence for an AI orientation prediction to be trusted.
-/// The BEiT classifier is photo-trained — on screenshots/graphics its top-1 score is
-/// near-random (~0.4), so gating prevents wrongly rotating non-photos.
-const ORIENTATION_MIN_CONFIDENCE: f32 = 0.5;
+/// Minimum softmax confidence to confirm an image is upright (EXIF 1).
+const ORIENTATION_NORMAL_MIN_CONFIDENCE: f32 = 0.5;
+/// Strict minimum softmax confidence required before rotating a photo (EXIF 3/6/8).
+/// Prevents false-positive rotations on close-ups, documents, and ambiguous scenes.
+const ORIENTATION_ROTATE_MIN_CONFIDENCE: f32 = 0.90;
+
+fn accept_detected_orientation(orientation_value: i32, confidence: f32) -> Option<i16> {
+    match orientation_value {
+        1 if confidence >= ORIENTATION_NORMAL_MIN_CONFIDENCE => Some(1),
+        v @ (3 | 6 | 8) if confidence >= ORIENTATION_ROTATE_MIN_CONFIDENCE => Some(v as i16),
+        _ => None,
+    }
+}
 
 /// Regenerate the shared `{hash}.thumb.jpg` atomically for a newly oriented image.
 /// On success sets `has_thumbnail = true`; on failure removes any stale un-rotated
@@ -1073,10 +1083,7 @@ async fn process_orientation_detection(
     let ai_client = crate::ai_client::AiClient::shared(config);
     let detection = ai_client.detect_orientation(resized).await?;
 
-    let stored = match detection.orientation_value {
-        v @ (1 | 3 | 6 | 8) if detection.confidence >= ORIENTATION_MIN_CONFIDENCE => Some(v as i16),
-        _ => None,
-    };
+    let stored = accept_detected_orientation(detection.orientation_value, detection.confidence);
 
     // Mark the attempt complete regardless (below-min-confidence results are treated
     // as "checked, nothing to fix") so EXIF-less images aren't re-sent every cycle.
@@ -1487,6 +1494,23 @@ mod tests {
         assert_eq!(row_rotated.get::<_, Option<i16>>(0), Some(6));
         assert!(row_rotated.get::<_, bool>(1));
         assert!(!row_rotated.get::<_, bool>(2), "orientation!=1 should clear has_thumbnail");
+    }
+
+    #[test]
+    fn accept_detected_orientation_gates_rotations_strictly() {
+        assert_eq!(accept_detected_orientation(1, 0.55), Some(1));
+        assert_eq!(accept_detected_orientation(1, 0.45), None);
+
+        for rot in [3, 6, 8] {
+            assert_eq!(accept_detected_orientation(rot, 0.56), None);
+            assert_eq!(accept_detected_orientation(rot, 0.85), None);
+            assert_eq!(accept_detected_orientation(rot, 0.90), Some(rot as i16));
+            assert_eq!(accept_detected_orientation(rot, 0.98), Some(rot as i16));
+        }
+
+        for invalid in [0, 2, 4, 5, 7, 9] {
+            assert_eq!(accept_detected_orientation(invalid, 1.0), None);
+        }
     }
 
 }

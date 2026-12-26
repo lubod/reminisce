@@ -199,6 +199,18 @@ struct StagedMedia {
     exif_orientation: Option<i16>,
 }
 
+/// Resolve the initial DB orientation at ingest time.
+/// When an image carries EXIF metadata, a missing Orientation tag or reserved value 0
+/// (Android ExifInterface.ORIENTATION_UNDEFINED) means normal/upright (1) per the EXIF spec.
+/// Only EXIF-less images return None for optional AI orientation fallback.
+pub(crate) fn resolve_ingest_orientation(has_exif: bool, raw_exif_orient: Option<u16>) -> Option<i16> {
+    match raw_exif_orient {
+        Some(o) if (1..=8).contains(&o) => Some(o as i16),
+        _ if has_exif => Some(1),
+        _ => None,
+    }
+}
+
 /// Validate, place on disk, and optionally extract EXIF on a blocking thread.
 async fn stage_media_file(
     temp_path: &Path,
@@ -236,11 +248,12 @@ async fn stage_media_file(
         let file_size = fs::metadata(&target_path).map(|m| m.len()).unwrap_or(0);
         let (exif_json, exif_orientation) = if extract_exif {
             let exif_json = extract_exif_from_image(&target_path);
-            let exif_orientation = if exif_json.is_some() {
-                crate::media_utils::read_exif_orientation_from_path(&target_path).map(|o| o as i16)
+            let raw_orient = if exif_json.is_some() {
+                crate::media_utils::read_exif_orientation_from_path(&target_path)
             } else {
                 None
             };
+            let exif_orientation = resolve_ingest_orientation(exif_json.is_some(), raw_orient);
             (exif_json, exif_orientation)
         } else {
             (None, None)
@@ -512,5 +525,14 @@ mod tests {
         assert!(!IMAGE_EXTS.contains(&"svg".to_string().as_str()));
         assert!(VIDEO_EXTS.contains(&"mp4".to_string().as_str()));
         assert!(!VIDEO_EXTS.contains(&"php".to_string().as_str()));
+    }
+
+    #[test]
+    fn resolve_ingest_orientation_defaults_missing_and_zero_exif_to_normal() {
+        assert_eq!(resolve_ingest_orientation(true, Some(6)), Some(6));
+        assert_eq!(resolve_ingest_orientation(true, Some(0)), Some(1));
+        assert_eq!(resolve_ingest_orientation(true, Some(9)), Some(1));
+        assert_eq!(resolve_ingest_orientation(true, None), Some(1));
+        assert_eq!(resolve_ingest_orientation(false, None), None);
     }
 }

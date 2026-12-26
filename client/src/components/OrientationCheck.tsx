@@ -28,6 +28,12 @@ function formatOrientationBadge(orientation?: number | null): string | null {
     }
 }
 
+function buildOrientationImageUrl(hash: string, orientation?: number | null): string {
+    return orientation && orientation >= 1 && orientation <= 8
+        ? `/api/image/${hash}?o=${orientation}`
+        : `/api/image/${hash}`;
+}
+
 export const OrientationCheck = observer(() => {
     const { mediaStore, authStore } = useStore();
     const isAdmin = authStore.user?.role === "admin";
@@ -56,7 +62,9 @@ export const OrientationCheck = observer(() => {
         setSelected(index);
         const item = images[index];
         if (!item) return;
-        const url = item.media_type === "video" ? `/api/video/${item.hash}` : `/api/image/${item.hash}`;
+        const url = item.media_type === "video"
+            ? `/api/video/${item.hash}`
+            : buildOrientationImageUrl(item.hash, item.orientation);
         setFullUrl(url);
     };
 
@@ -102,7 +110,9 @@ export const OrientationCheck = observer(() => {
         const nextIndex = Math.min(selected, remaining.length - 1);
         setSelected(nextIndex);
         const nextItem = remaining[nextIndex];
-        setFullUrl(nextItem.media_type === "video" ? `/api/video/${nextItem.hash}` : `/api/image/${nextItem.hash}`);
+        setFullUrl(nextItem.media_type === "video"
+            ? `/api/video/${nextItem.hash}`
+            : buildOrientationImageUrl(nextItem.hash, nextItem.orientation));
     };
 
     return (

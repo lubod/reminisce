@@ -422,9 +422,21 @@ fn splice_orientation_into_app1(
     endian.push_u16(&mut out, (count as u16) + 1);
 
     // Original entries; any marked pointer field shifts +12.
+    // Insert the new Orientation entry in ascending TIFF tag-ID order
+    // (required by TIFF 6.0 / EXIF 2.3; strict decoders may ignore unsorted IFDs).
+    let mut inserted = false;
     for i in 0..count {
         let e = ifd0_off + 2 + i * 12;
         let entry = &tiff[e..e + 12];
+        let tag = endian.u16(entry.get(0..2)?)?;
+        if !inserted && tag > ORIENTATION_TAG {
+            endian.push_u16(&mut out, ORIENTATION_TAG);
+            endian.push_u16(&mut out, 3); // SHORT
+            endian.push_u32(&mut out, 1); // count
+            endian.push_u16(&mut out, orientation); // value
+            endian.push_u16(&mut out, 0); // padding
+            inserted = true;
+        }
         out.extend_from_slice(entry);
         if marks.contains(&(e + 8)) {
             let old = endian.u32(entry.get(8..12)?)? as usize;
@@ -436,12 +448,14 @@ fn splice_orientation_into_app1(
         }
     }
 
-    // The inserted Orientation entry.
-    endian.push_u16(&mut out, ORIENTATION_TAG);
-    endian.push_u16(&mut out, 3); // SHORT
-    endian.push_u32(&mut out, 1); // count
-    endian.push_u16(&mut out, orientation); // value
-    endian.push_u16(&mut out, 0); // padding
+    // If all existing IFD0 tags were < ORIENTATION_TAG, append at the end.
+    if !inserted {
+        endian.push_u16(&mut out, ORIENTATION_TAG);
+        endian.push_u16(&mut out, 3); // SHORT
+        endian.push_u32(&mut out, 1); // count
+        endian.push_u16(&mut out, orientation); // value
+        endian.push_u16(&mut out, 0); // padding
+    }
 
     // Next-IFD pointer (usually 0 = none); shifts if marked.
     let next_field = entries_end;
@@ -1800,6 +1814,68 @@ mod exif_orientation_tests {
         let dummy_png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
         let out = rotate_png_bytes(&dummy_png, 1);
         assert_eq!(out, Some(dummy_png));
+    }
+
+    #[test]
+    fn case_b_splice_inserts_orientation_in_ascending_tag_order() {
+        // IFD0 with tags 0x010F (Make, out-of-line) and 0x011A (XResolution, out-of-line RATIONAL).
+        // Inserting 0x0112 (Orientation) must place it strictly between 0x010F and 0x011A.
+        // Layout: hdr(8) | count(2) | 2 entries(24) | nextIFD(4) => values start @38.
+        // Make @38..43 ("Test\0"), pad 1 byte, XResolution @44..52 (72/1).
+        const MAKE_OFF: u32 = 38;
+        const XRES_OFF: u32 = 44;
+
+        let mut entries: Vec<u8> = Vec::new();
+        // 0x010F Make: ASCII(2), count 5, out-of-line
+        entries.extend_from_slice(&0x010Fu16.to_le_bytes());
+        entries.extend_from_slice(&2u16.to_le_bytes());
+        entries.extend_from_slice(&5u32.to_le_bytes());
+        entries.extend_from_slice(&MAKE_OFF.to_le_bytes());
+        // 0x011A XResolution: RATIONAL(5), count 1, out-of-line (8 bytes)
+        entries.extend_from_slice(&0x011Au16.to_le_bytes());
+        entries.extend_from_slice(&5u16.to_le_bytes());
+        entries.extend_from_slice(&1u32.to_le_bytes());
+        entries.extend_from_slice(&XRES_OFF.to_le_bytes());
+
+        let mut value_area: Vec<u8> = Vec::new();
+        value_area.extend_from_slice(b"Test\x00");
+        value_area.push(0); // pad to XRES_OFF
+        value_area.extend_from_slice(&72u32.to_le_bytes());
+        value_area.extend_from_slice(&1u32.to_le_bytes());
+
+        let jpg = jpeg_with_exif(&entries, &value_area);
+        assert_eq!(read_exif_orientation_from_bytes(&jpg), None);
+
+        let out = ensure_exif_orientation(&jpg, 6);
+        assert_eq!(out.len(), jpg.len() + 12);
+        assert_eq!(read_exif_orientation_from_bytes(&out), Some(6));
+
+        // Verify raw IFD0 tag IDs are strictly ascending: [0x010F, 0x0112, 0x011A]
+        let (app1_pos, app1_total) = find_exif_app1(&out).expect("APP1 present");
+        let tiff = &out[app1_pos + 10..app1_pos + app1_total];
+        let ifd0 = u32::from_le_bytes([tiff[4], tiff[5], tiff[6], tiff[7]]) as usize;
+        let count = u16::from_le_bytes([tiff[ifd0], tiff[ifd0 + 1]]) as usize;
+        assert_eq!(count, 3);
+        let tags: Vec<u16> = (0..count)
+            .map(|i| {
+                let e = ifd0 + 2 + i * 12;
+                u16::from_le_bytes([tiff[e], tiff[e + 1]])
+            })
+            .collect();
+        assert_eq!(tags, vec![0x010F, 0x0112, 0x011A]);
+
+        // Verify kamadak_exif parses all three tags cleanly after splicing.
+        let cursor = std::io::Cursor::new(&out);
+        let exif = kamadak_exif::Reader::new()
+            .read_from_container(&mut std::io::BufReader::new(cursor))
+            .expect("spliced EXIF must parse");
+        let make = exif.get_field(kamadak_exif::Tag::Make, kamadak_exif::In::PRIMARY)
+            .and_then(|f| match &f.value {
+                kamadak_exif::Value::Ascii(v) => Some(String::from_utf8_lossy(&v.iter().flatten().cloned().collect::<Vec<u8>>()).into_owned()),
+                _ => None,
+            });
+        assert_eq!(make.as_deref(), Some("Test"));
+        assert!(exif.get_field(kamadak_exif::Tag::XResolution, kamadak_exif::In::PRIMARY).is_some());
     }
 
     #[test]

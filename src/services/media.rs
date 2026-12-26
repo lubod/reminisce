@@ -14,9 +14,68 @@ use crate::utils;
 use crate::db::{MainDbPool, GeotaggingDbPool};
 use crate::services::ingest;
 
+#[derive(Deserialize, Default, ToSchema, IntoParams)]
+pub struct GetImageQuery {
+    /// Optional maximum width or height in pixels (clamped to 256..=3840).
+    /// When provided, returns an orientation-baked JPEG fit within `max_dim`
+    /// (avoiding GPU texture size limits and multi-megabyte transfers on slideshows).
+    #[serde(default)]
+    pub max_dim: Option<u32>,
+}
+
+/// Render a display-sized, orientation-baked JPEG fit within `max_dim`.
+/// Uses a zero-reencode fast path for already-upright JPEGs that fit within `max_dim`.
+fn render_display_jpeg(
+    data: &[u8],
+    orientation: Option<i16>,
+    max_dim: u32,
+) -> Result<Vec<u8>, String> {
+    use image::ImageFormat;
+    let max_dim = max_dim.clamp(256, 3840);
+    let file_orient = crate::media_utils::read_exif_orientation_from_bytes(data);
+    let effective_orient = orientation
+        .filter(|o| (1..=8).contains(o))
+        .map(|o| o as u16)
+        .or_else(|| file_orient.filter(|o| (1..=8).contains(o)))
+        .unwrap_or(1);
+
+    if let Ok(reader) = image::io::Reader::new(std::io::Cursor::new(data)).with_guessed_format() {
+        let fmt = reader.format();
+        if let Ok((w, h)) = reader.into_dimensions() {
+            if fmt == Some(ImageFormat::Jpeg)
+                && w <= max_dim
+                && h <= max_dim
+                && effective_orient == 1
+                && file_orient.is_none_or(|o| o == 1)
+            {
+                return Ok(data.to_vec());
+            }
+        }
+    }
+
+    let img = image::load_from_memory(data)
+        .map_err(|e| format!("Failed to decode image for display resize: {}", e))?;
+    let oriented = crate::media_utils::apply_orientation_to_image(img, effective_orient);
+    let resized = if oriented.width() > max_dim || oriented.height() > max_dim {
+        oriented.resize(max_dim, max_dim, image::imageops::FilterType::Triangle)
+    } else {
+        oriented
+    };
+    let rgb = resized.to_rgb8();
+    let mut buf = Vec::new();
+    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 88);
+    enc.encode_image(&rgb)
+        .map_err(|e| format!("Failed to encode display JPEG: {}", e))?;
+    Ok(buf)
+}
+
 #[utoipa::path(
     get,
     path = "/image/{image_hash}",
+    params(
+        ("image_hash" = String, Path, description = "Image hash"),
+        GetImageQuery
+    ),
     responses(
         (status = 200, description = "Image found"),
         (status = 401, description = "Unauthorized"),
@@ -28,6 +87,7 @@ use crate::services::ingest;
 pub async fn get_image(
     req: HttpRequest,
     path: web::Path<String>,
+    query: web::Query<GetImageQuery>,
     pool: web::Data<MainDbPool>,
     config: web::Data<Config>,
 ) -> Result<HttpResponse, actix_web::Error> {
@@ -42,7 +102,7 @@ pub async fn get_image(
 
     let row = client
         .query_opt(
-            "SELECT name, place, ext, orientation, (exif IS NULL) AS no_exif FROM images WHERE user_id = $1 AND hash = $2 AND deleted_at IS NULL LIMIT 1",
+            "SELECT name, place, ext, orientation FROM images WHERE user_id = $1 AND hash = $2 AND deleted_at IS NULL LIMIT 1",
             &[&user_uuid, &hash_to_find]
         ).await
         .map_err(|e| {
@@ -55,7 +115,6 @@ pub async fn get_image(
         let place: Option<String> = row.get(1);
         let extension: String = row.get(2);
         let orientation: Option<i16> = row.get(3);
-        let no_exif: bool = row.get(4);
 
         let image_path = match crate::media_utils::safe_resolve_content_path(
             config.get_images_dir(),
@@ -77,6 +136,54 @@ pub async fn get_image(
         let ext_lc = extension.to_lowercase();
         let inline_safe = crate::services::ingest::IMAGE_EXTS.contains(&ext_lc.as_str());
 
+        if let Some(max_dim) = query.max_dim.filter(|_| inline_safe && ext_lc != "svg") {
+            let path_for_block = image_path.clone();
+            let hash_for_log = hash_to_find.clone();
+            let render_res = tokio::task::spawn_blocking(move || -> std::io::Result<(Vec<u8>, bool)> {
+                let data = std::fs::read(&path_for_block)?;
+                match render_display_jpeg(&data, orientation, max_dim) {
+                    Ok(jpeg_bytes) => Ok((jpeg_bytes, true)),
+                    Err(e) => {
+                        warn!(
+                            "Falling back to original bytes for display resize of '{}': {}",
+                            hash_for_log, e
+                        );
+                        Ok((data, false))
+                    }
+                }
+            })
+            .await
+            .map_err(|e| {
+                error!("Blocking display image render failed for '{}': {}", hash_to_find, e);
+                actix_web::error::ErrorInternalServerError("Could not read image file.")
+            })?;
+
+            return match render_res {
+                Ok((data, rendered_jpeg)) => {
+                    info!("Serving display image (max_dim={}): {:?}", max_dim, image_path);
+                    let mut response = HttpResponse::Ok();
+                    if rendered_jpeg {
+                        response.content_type("image/jpeg");
+                    } else {
+                        response.content_type(mime_type.as_ref());
+                    }
+                    response.insert_header(("Cache-Control", "private, max-age=86400"));
+                    response.insert_header(("Content-Disposition", format!("inline; filename=\"{}\"", original_name)));
+                    if let Some(place_value) = place {
+                        response.insert_header(("X-Image-Place", place_value));
+                    }
+                    Ok(response.body(data))
+                }
+                Err(e) => {
+                    error!(
+                        "Local image file not found. Hash: '{}', Path: {:?}, Error: {}",
+                        hash_to_find, image_path, e
+                    );
+                    Err(actix_web::error::ErrorInternalServerError("Could not read image file."))
+                }
+            };
+        }
+
         // Orientation correction on serve:
         // - JPEG: guarantee the file carries the DB-verified orientation
         //   tag (inject minimal EXIF, splice into existing EXIF, or
@@ -84,7 +191,7 @@ pub async fn get_image(
         // - PNG (no EXIF container): rotate pixels losslessly instead.
         // Only these cases rewrite bytes in memory; everything else streams from disk.
         let rewrite_orient = orientation.filter(|o| (1..=8).contains(o)).and_then(|o| {
-            if ext_lc == "jpg" || ext_lc == "jpeg" || (no_exif && ext_lc == "png" && o > 1) {
+            if ext_lc == "jpg" || ext_lc == "jpeg" || (ext_lc == "png" && o > 1) {
                 Some(o as u16)
             } else {
                 None
@@ -1041,6 +1148,8 @@ pub struct RandomImageResponse {
     pub name: String,
     pub created_at: String,
     pub place: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<i16>,
 }
 
 #[derive(Deserialize, ToSchema, IntoParams)]
@@ -1085,7 +1194,11 @@ pub async fn get_random_image(
         .collect();
 
     let mut from_clause = String::from("FROM images i");
-    let mut conditions = vec!["i.deleted_at IS NULL".to_string()];
+    let mut conditions = vec![
+        "i.deleted_at IS NULL".to_string(),
+        "(i.sharpness_score IS NULL OR i.sharpness_score > 0)".to_string(),
+        "lower(i.ext) != 'svg'".to_string(),
+    ];
     let mut params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = Vec::new();
 
     if query.starred_only {
@@ -1094,8 +1207,8 @@ pub async fn get_random_image(
     }
 
     if !label_ids_vec.is_empty() {
-        from_clause.push_str(&format!(
-            " INNER JOIN image_labels il ON i.hash = il.image_hash AND il.label_id = ANY(${})",
+        conditions.push(format!(
+            "EXISTS (SELECT 1 FROM image_labels il WHERE il.image_hash = i.hash AND il.image_user_id = i.user_id AND il.label_id = ANY(${}))",
             params.len() + 1
         ));
         params.push(&label_ids_vec as &(dyn tokio_postgres::types::ToSql + Sync));
@@ -1122,7 +1235,7 @@ pub async fn get_random_image(
     let offset = rand::Rng::random_range(&mut rand::rng(), 0..total);
     let offset_idx = params.len() + 1;
     let select_sql = format!(
-        "SELECT i.hash, i.name, i.created_at, i.place {} {} OFFSET ${} LIMIT 1",
+        "SELECT i.hash, i.name, i.created_at, i.place, i.orientation {} {} OFFSET ${} LIMIT 1",
         from_clause, where_clause, offset_idx
     );
     params.push(&offset as &(dyn tokio_postgres::types::ToSql + Sync));
@@ -1138,12 +1251,14 @@ pub async fn get_random_image(
             let name: String = row.get(1);
             let created_at: chrono::DateTime<chrono::Utc> = row.get(2);
             let place: Option<String> = row.get(3);
+            let orientation: Option<i16> = row.get(4);
 
             Ok(HttpResponse::Ok().json(RandomImageResponse {
                 hash,
                 name,
                 created_at: created_at.to_rfc3339(),
                 place,
+                orientation,
             }))
         }
         None => Ok(HttpResponse::NotFound().json(serde_json::json!({"error": "No images found"}))),
@@ -1802,6 +1917,52 @@ mod resolution_label_tests {
     #[test]
     fn resolution_none_without_dimensions() {
         assert_eq!(resolution_label(None, None, None), None);
+    }
+}
+
+#[cfg(test)]
+mod render_display_jpeg_tests {
+    use super::render_display_jpeg;
+    use image::ImageEncoder;
+
+    fn make_jpeg(w: u32, h: u32) -> Vec<u8> {
+        let img = image::RgbImage::from_pixel(w, h, image::Rgb([30, 120, 220]));
+        let mut buf = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut buf)
+            .write_image(img.as_raw(), w, h, image::ColorType::Rgb8)
+            .expect("encode jpeg");
+        buf
+    }
+
+    #[test]
+    fn render_display_jpeg_downscales_and_bakes_orientation() {
+        let src = make_jpeg(800, 400);
+        let out = render_display_jpeg(&src, Some(6), 300).expect("render ok");
+        let decoded = image::load_from_memory(&out).expect("decode output jpeg");
+        assert_eq!((decoded.width(), decoded.height()), (150, 300));
+        assert!(
+            crate::media_utils::read_exif_orientation_from_bytes(&out).is_none_or(|o| o == 1),
+            "baked JPEG must not carry a rotating EXIF orientation"
+        );
+    }
+
+    #[test]
+    fn render_display_jpeg_does_not_upscale_small_jpeg() {
+        let src = make_jpeg(200, 100);
+        let out = render_display_jpeg(&src, Some(1), 1920).expect("render ok");
+        assert_eq!(out, src, "upright small JPEG should take zero-reencode fast path");
+    }
+
+    #[test]
+    fn render_display_jpeg_handles_rgba_png() {
+        let img = image::RgbaImage::from_pixel(400, 200, image::Rgba([20, 180, 90, 255]));
+        let mut src = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut src, image::ImageOutputFormat::Png)
+            .expect("encode png");
+        let out = render_display_jpeg(&src.into_inner(), Some(8), 256).expect("render ok");
+        let decoded = image::load_from_memory(&out).expect("decode output jpeg");
+        assert_eq!((decoded.width(), decoded.height()), (128, 256));
     }
 }
 

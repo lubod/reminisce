@@ -254,4 +254,30 @@ describe("PresentationMode", () => {
         await user.click(screen.getByTitle("Presentation Settings"));
         expect(screen.getByText("ZOOM: normal")).toBeTruthy();
     });
+
+    it("skips immediately to the next slide when an image fails to load", async () => {
+        const stores = makeMockStores();
+        const secondImage = {
+            ...stores.mockImage,
+            hash: "next9999",
+            name: "next.jpg",
+            place: "Low Tatras",
+            thumbnailUrl: "/api/image/next9999?max_dim=1920",
+        };
+        stores.mediaStore.fetchRandomImage
+            .mockResolvedValueOnce(stores.mockImage)
+            .mockResolvedValueOnce(secondImage)
+            .mockResolvedValue({ ...stores.mockImage, hash: "third000", place: "Fatras" });
+
+        renderPresentation(stores);
+        await screen.findByText("High Tatras");
+
+        // Wait for the pre-fetched next image to settle into state.
+        await new Promise((r) => setTimeout(r, 0));
+
+        const img = screen.getByAltText("pic.jpg");
+        fireEvent.error(img);
+
+        expect(await screen.findByText("Low Tatras")).toBeTruthy();
+    });
 });
