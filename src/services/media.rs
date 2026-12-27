@@ -1217,33 +1217,82 @@ pub async fn get_random_image(
     conditions.push(format!("i.user_id = ${}", params.len() + 1));
     params.push(&user_uuid as &(dyn tokio_postgres::types::ToSql + Sync));
 
-    let where_clause = format!("WHERE {}", conditions.join(" AND "));
-    let count_sql = format!("SELECT COUNT(*) {} {}", from_clause, where_clause);
-    let total: i64 = client
-        .query_one(&count_sql, &params)
-        .await
-        .map_err(|e| {
-            error!("Failed to count random images: {}", e);
+    let row = if !query.starred_only && label_ids_vec.is_empty() {
+        // Fast O(log N) path via images_pkey (user_id, hash) B-tree seek:
+        // image hashes are uniformly distributed 64-char hex digests, so seeking
+        // from a random 256-bit hex pivot avoids full-table COUNT(*) + OFFSET scans.
+        // Randomizing seek direction (ASC/DESC) avoids directional gap bias and also
+        // distributes across non-hex hashes (e.g. test fixtures).
+        let (a, b, c, d, forward): (u64, u64, u64, u64, bool) = {
+            let mut rng = rand::rng();
+            (
+                rand::Rng::random(&mut rng),
+                rand::Rng::random(&mut rng),
+                rand::Rng::random(&mut rng),
+                rand::Rng::random(&mut rng),
+                rand::Rng::random_bool(&mut rng, 0.5),
+            )
+        };
+        let pivot = format!("{:016x}{:016x}{:016x}{:016x}", a, b, c, d);
+        let (cmp, dir) = if forward { (">=", "ASC") } else { ("<=", "DESC") };
+        let base_where = conditions.join(" AND ");
+        let seek_sql = format!(
+            "SELECT i.hash, i.name, i.created_at, i.place, i.orientation {} WHERE {} AND i.hash {} $2 ORDER BY i.hash {} LIMIT 1",
+            from_clause, base_where, cmp, dir
+        );
+        let first = client
+            .query_opt(&seek_sql, &[&user_uuid, &pivot])
+            .await
+            .map_err(|e| {
+                error!("Failed to fetch random image: {}", e);
+                actix_web::error::ErrorInternalServerError("Database error")
+            })?;
+        match first {
+            Some(r) => Some(r),
+            None => {
+                // Wrap around past the min/max hash
+                let wrap_sql = format!(
+                    "SELECT i.hash, i.name, i.created_at, i.place, i.orientation {} WHERE {} ORDER BY i.hash {} LIMIT 1",
+                    from_clause, base_where, dir
+                );
+                client
+                    .query_opt(&wrap_sql, &[&user_uuid])
+                    .await
+                    .map_err(|e| {
+                        error!("Failed to fetch random image (wrap): {}", e);
+                        actix_web::error::ErrorInternalServerError("Database error")
+                    })?
+            }
+        }
+    } else {
+        let where_clause = format!("WHERE {}", conditions.join(" AND "));
+        let count_sql = format!("SELECT COUNT(*) {} {}", from_clause, where_clause);
+        let total: i64 = client
+            .query_one(&count_sql, &params)
+            .await
+            .map_err(|e| {
+                error!("Failed to count random images: {}", e);
+                actix_web::error::ErrorInternalServerError("Database error")
+            })?
+            .get(0);
+
+        if total <= 0 {
+            return Ok(HttpResponse::NotFound().json(serde_json::json!({"error": "No images found"})));
+        }
+
+        let offset = rand::Rng::random_range(&mut rand::rng(), 0..total);
+        let offset_idx = params.len() + 1;
+        let select_sql = format!(
+            "SELECT i.hash, i.name, i.created_at, i.place, i.orientation {} {} OFFSET ${} LIMIT 1",
+            from_clause, where_clause, offset_idx
+        );
+        params.push(&offset as &(dyn tokio_postgres::types::ToSql + Sync));
+
+        client.query_opt(&select_sql, &params).await.map_err(|e| {
+            error!("Failed to fetch random image: {}", e);
             actix_web::error::ErrorInternalServerError("Database error")
         })?
-        .get(0);
-
-    if total <= 0 {
-        return Ok(HttpResponse::NotFound().json(serde_json::json!({"error": "No images found"})));
-    }
-
-    let offset = rand::Rng::random_range(&mut rand::rng(), 0..total);
-    let offset_idx = params.len() + 1;
-    let select_sql = format!(
-        "SELECT i.hash, i.name, i.created_at, i.place, i.orientation {} {} OFFSET ${} LIMIT 1",
-        from_clause, where_clause, offset_idx
-    );
-    params.push(&offset as &(dyn tokio_postgres::types::ToSql + Sync));
-
-    let row = client.query_opt(&select_sql, &params).await.map_err(|e| {
-        error!("Failed to fetch random image: {}", e);
-        actix_web::error::ErrorInternalServerError("Database error")
-    })?;
+    };
 
     match row {
         Some(row) => {

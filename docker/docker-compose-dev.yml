@@ -33,6 +33,7 @@ services:
   geotagging-db:
     image: lubod/geodb:latest
     container_name: reminisce-dev-geotagging
+    shm_size: 256m
     environment:
       POSTGRES_DB: geotagging_db
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -47,7 +48,6 @@ services:
     command: >
       postgres -c listen_addresses='*'
                -c 'max_connections=100'
-               -c 'shared_buffers=128MB'
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
       interval: 10s

@@ -276,6 +276,7 @@ pub async fn run_migrations_with_schema(pool: &Pool, init_sql: &str) -> Result<(
         ("010", include_str!("../db/migrations/010_ai_poison.sql")),
         ("011", include_str!("../db/migrations/011_scale_indexes_and_bigint.sql")),
         ("012", include_str!("../db/migrations/012_drop_p2p_backup.sql")),
+        ("013", include_str!("../db/migrations/013_perf_indexes.sql")),
     ];
 
     for (version, sql) in migrations {

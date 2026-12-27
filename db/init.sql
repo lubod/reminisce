@@ -112,7 +112,6 @@ CREATE TABLE IF NOT EXISTS image_duplicate_pairs (
     -- Invariant: hash_a < hash_b (enforced in application code)
 );
 
-CREATE INDEX IF NOT EXISTS idx_dup_pairs_user_sim ON image_duplicate_pairs(user_id, similarity DESC);
 CREATE INDEX IF NOT EXISTS idx_images_dup_pending ON images(duplicates_checked_at)
     WHERE duplicates_checked_at IS NULL AND embedding IS NOT NULL AND deleted_at IS NULL;
 
