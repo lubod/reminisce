@@ -143,7 +143,7 @@ check_service_health() {
 function start_infra {
     info "Starting infrastructure..."
     docker compose --project-directory . -p "$PROJECT_NAME" -f "$COMPOSE_FILE" up -d --remove-orphans \
-        postgres geotagging-db ai-server client storage-node-1 storage-node-2
+        postgres geotagging-db ai-server client
     
     info "Waiting for databases to be healthy..."
     local count=0
