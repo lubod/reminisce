@@ -1,4 +1,4 @@
-/* Reminisce static site stylesheet — light & dark adaptive, zero dependencies */
+/* Reminisce static site stylesheet: light & dark adaptive, zero dependencies */
 
 :root {
   /* Raw palette tokens */
@@ -31,7 +31,7 @@
   --scrollbar-thumb-light: #64748b;
   --scrollbar-thumb-dark: #64748b;
 
-  /* Resolved tokens — fallback for browsers without light-dark() */
+  /* Resolved tokens: fallback for browsers without light-dark() */
   --bg: var(--bg-light);
   --surface: var(--surface-light);
   --surface-alt: var(--surface-alt-light);

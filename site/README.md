@@ -1,10 +1,10 @@
-# Static Website — `www.openreminisce.org`
+# Static Website: `www.openreminisce.org`
 
 Zero-dependency static site for Reminisce, including the required Google Play Store URLs:
 
-- `https://www.openreminisce.org/` — landing page (`index.html`)
-- `https://www.openreminisce.org/privacy` — Privacy Policy (`privacy.html`)
-- `https://www.openreminisce.org/account-deletion` — Account & Data Deletion (`account-deletion.html`)
+- `https://www.openreminisce.org/`: landing page (`index.html`)
+- `https://www.openreminisce.org/privacy`: Privacy Policy (`privacy.html`)
+- `https://www.openreminisce.org/account-deletion`: Account & Data Deletion (`account-deletion.html`)
 
 ## 1. DNS Setup (AWS Route53)
 

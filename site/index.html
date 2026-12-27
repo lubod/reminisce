@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
-  <title>Reminisce — Self-Hosted Photo Backup &amp; AI Search</title>
+  <title>Reminisce | Self-Hosted Photo Backup &amp; AI Search</title>
   <meta name="description" content="Back up photos and videos from Android to your own hardware with encrypted 3/5 P2P redundancy and local AI semantic search. Open source (AGPL v3), zero telemetry.">
   <link rel="canonical" href="https://www.openreminisce.org/">
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
-  <meta property="og:title" content="Reminisce — Self-Hosted Photo Backup &amp; AI Search">
+  <meta property="og:title" content="Reminisce | Self-Hosted Photo Backup &amp; AI Search">
   <meta property="og:description" content="Personal photo and video backup on your own hardware with local AI search, face recognition, and encrypted P2P storage. Zero cloud subscription.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://www.openreminisce.org/">
@@ -59,7 +59,7 @@
         <span class="hero-badge">Open Source &middot; AGPL v3</span>
         <h1 id="main-content" tabindex="-1">Your photos, your hardware, private AI search.</h1>
         <p class="hero-lead">
-          Back up photos and videos from your Android phone straight to your own server, then search by meaning, faces, places, and dates — with no cloud subscription and zero telemetry.
+          Back up photos and videos from your Android phone straight to your own server, then search by meaning, faces, places, and dates, with no cloud subscription and zero telemetry.
         </p>
         <div class="cta-group">
           <a class="btn btn-primary" href="#quickstart">Quick Start</a>
@@ -79,7 +79,7 @@
       <div class="container">
         <div class="section-header">
           <h2>Built for private, long-term photo archiving</h2>
-          <p>Everything runs inside your own Docker stack and storage nodes — no third-party API keys or cloud accounts required.</p>
+          <p>Everything runs inside your own Docker stack and storage nodes, with no third-party API keys or cloud accounts required.</p>
         </div>
 
         <div class="feature-grid">
@@ -105,12 +105,12 @@
 
           <article class="feature-card">
             <h3>Offline Location Tagging</h3>
-            <p>GPS coordinates are reverse-geocoded against a self-hosted PostGIS database — no external geocoding service ever sees where you took a photo.</p>
+            <p>GPS coordinates are reverse-geocoded against a self-hosted PostGIS database, so no external geocoding service ever sees where you took a photo.</p>
           </article>
 
           <article class="feature-card">
             <h3>100% Open Source</h3>
-            <p>Licensed under GNU AGPL v3. No ads, no trackers, no proprietary lock-in — your original files stay in clean, browsable directories on disk.</p>
+            <p>Licensed under GNU AGPL v3. No ads, no trackers, and no proprietary lock-in. Your original files stay in clean, browsable directories on disk.</p>
           </article>
         </div>
       </div>
@@ -148,8 +148,9 @@ Reminisce API (Rust / Actix-web)
             </div>
             <pre role="region" aria-labelledby="quickstart-code-label" tabindex="0"><code id="quickstart-code">git clone https://github.com/lubod/reminisce.git
 cd reminisce
-cp config-fullstack.yaml.example config-fullstack.yaml
-# Set api_secret_key (openssl rand -base64 32)
+cp .env.example .env
+cp config-fullstack.yaml.example config.yaml
+# Set POSTGRES_PASSWORD and API_SECRET_KEY in .env and config.yaml
 docker compose up -d</code></pre>
             <span id="copy-status" class="visually-hidden" aria-live="polite"></span>
           </figure>
