@@ -65,7 +65,7 @@ fi
 
 # ─── 4. Create data directories ───────────────────────────────────────────────
 info "Creating data directories..."
-mkdir -p uploaded_images uploaded_videos data/p2p
+mkdir -p uploaded_images uploaded_videos
 success "Directories created"
 
 # ─── 5. Generate .env ─────────────────────────────────────────────────────────
@@ -126,14 +126,6 @@ api_secret_key: "${JWT_SECRET}"
 images_dir: "/app/uploaded_images"
 videos_dir: "/app/uploaded_videos"
 
-# P2P networking
-p2p_data_dir: "/app/data/p2p"
-# UDP port the server listens on for storage-node discovery broadcasts. Must match
-# the `--discovery-port` used by the np2p storage nodes (default 5066), so keep it
-# aligned with the default unless you run nodes with a custom port.
-p2p_discovery_port: 5066
-# Namespace isolates this instance's storage nodes from other environments on the shared coordinator
-p2p_namespace: "production"
 
 # AI service (internal Docker network — do not change unless you move ai-server)
 ai_grpc_url: "http://ai-server:50051"
@@ -143,31 +135,6 @@ enable_local_geocoding: true
 enable_external_geocoding_fallback: true
 EOF
 
-    # Optional coordinator + reverse tunnel (for remote/WAN Android access).
-    # Enable by exporting before running install.sh:
-    #   COORDINATOR_ADDR, COORDINATOR_NODE_ID (the coordinator's 64-hex Node ID —
-    #   mandatory with the addr), and optionally TUNNEL_PUBLIC_URL.
-    if [ -n "${COORDINATOR_ADDR:-}" ]; then
-        if [ -z "${COORDINATOR_NODE_ID:-}" ]; then
-            error "COORDINATOR_ADDR is set but COORDINATOR_NODE_ID is missing — the coordinator's 64-hex Node ID is required for identity binding (see docs/deployment.md)"
-        fi
-        cat >> config.yaml <<EOF
-
-# Coordinator for WAN peer discovery / relay (identity-bound to your own VPS)
-p2p_coordinator_addr: "${COORDINATOR_ADDR}"
-p2p_coordinator_node_id: "${COORDINATOR_NODE_ID}"
-EOF
-        if [ -n "${TUNNEL_PUBLIC_URL:-}" ]; then
-            cat >> config.yaml <<EOF
-# Reverse tunnel — lets Android reach this server via the VPS
-p2p_tunnel_local_port: 8080
-p2p_tunnel_public_url: "${TUNNEL_PUBLIC_URL}"
-EOF
-        fi
-        info "Coordinator enabled: ${COORDINATOR_ADDR}"
-    else
-        info "No COORDINATOR_ADDR set — running LAN-only (remote/WAN access will be unavailable until you configure a coordinator)"
-    fi
     chmod 600 config.yaml
     success "config.yaml created (permissions: 600)"
 
@@ -293,5 +260,5 @@ echo -e "    docker compose --project-directory $INSTALL_DIR logs -f     # live 
 echo -e "    docker compose --project-directory $INSTALL_DIR pull && docker compose --project-directory $INSTALL_DIR up -d  # update"
 echo ""
 echo -e "  Config: ${INSTALL_DIR}/config.yaml"
-echo -e "  Data:   ${INSTALL_DIR}/uploaded_images  |  uploaded_videos  |  data/p2p"
+echo -e "  Data:   ${INSTALL_DIR}/uploaded_images  |  uploaded_videos"
 echo ""

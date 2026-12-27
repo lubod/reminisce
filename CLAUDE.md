@@ -5,7 +5,7 @@
 When modifying the codebase, keep the docs layer that owns that area current:
 
 - **Adding or removing an HTTP handler**: add a `#[utoipa::path(...)]` annotation and register it in the `#[openapi(paths(...))]` macro in `src/lib.rs`. No separate API doc file needed — Swagger UI at `/swagger-ui/` is the API reference.
-- **Changing a worker or p2p_restore**: check whether `docs/p2p-backup.md` or `docs/architecture.md` needs updating.
+- **Changing a worker**: check whether `docs/architecture.md` needs updating.
 - **Adding or removing a DB column or table**: update `docs/database.md`.
 - **Changing deployment config, Docker setup, or first-run flow**: update `docs/deployment.md`.
 - **Non-obvious module logic**: add or update the `//!` doc block at the top of the source file.
@@ -23,7 +23,6 @@ cargo test
 
 Run a specific test file:
 ```bash
-cargo test --test shard_rebalance_worker_test
 cargo test --test observability_test
 cargo test --test metrics_collector_test
 ```
@@ -35,10 +34,6 @@ Code coverage quality gates (run locally via the scripts below):
 - **Backend Line Coverage (`src/`)**: Gate: **$\ge 58\%$** (Current: **$62.51\%$** lines, **$59.59\%$** regions).
   ```bash
   ./scripts/coverage-backend.sh 58
-  ```
-- **P2P Storage Crate (`np2p/`)**: Gate: **$\ge 66\%$** (Current: **$79.42\%$** lines, **$79.68\%$** regions).
-  ```bash
-  ./scripts/coverage-np2p.sh 66
   ```
 - **Client Web Suite (`client/`)**: Vitest unit & store tests:
   ```bash

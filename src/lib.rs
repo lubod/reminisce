@@ -13,13 +13,6 @@ pub mod system_utils;
 pub mod geo_utils;
 pub mod media_utils;
 pub mod verification_worker;
-pub mod p2p_audit_worker;
-pub mod media_replication_worker;
-pub mod shard_rebalance_worker;
-pub mod db_backup_worker;
-pub mod p2p_restore;
-pub mod db_restore;
-pub mod p2p_upload;
 pub mod ai_worker;
 pub mod ai_client;
 pub mod telemetry;
@@ -27,7 +20,6 @@ pub mod metrics;
 pub mod logtail;
 pub mod alerts;
 pub mod openapi;
-pub mod p2p_error;
 
 pub mod duplicate_worker;
 pub mod test_utils;
@@ -55,8 +47,6 @@ pub mod services {
     pub mod label;
     pub mod ingest;
     pub mod import_dir;
-    pub mod p2p_status;
-pub mod p2p_restore;
     pub mod duplicates;
     pub mod quality;
     pub mod maintenance;
@@ -68,7 +58,7 @@ use crate::config::Config;
 use actix_web::{ App, HttpServer, web, HttpResponse };
 use prometheus::{Encoder, TextEncoder};
 
-use tracing::{error, info, warn, Span};
+use tracing::{error, info, Span};
 use tracing_actix_web::{TracingLogger, RootSpanBuilder};
 use actix_web_prom::PrometheusMetricsBuilder;
 use actix_web::dev::ServiceRequest;
@@ -283,78 +273,6 @@ pub async fn run_server(config: Config) -> std::io::Result<()> {
             duplicate_worker::DuplicateWorkerStatus::new()
         )));
 
-    // --- P2P Identity & Service ---
-    let p2p_data_path = std::path::Path::new(&config.p2p_data_dir);
-    if !p2p_data_path.exists() {
-        std::fs::create_dir_all(p2p_data_path).expect("Failed to create P2P data directory");
-    }
-
-    let identity_path = p2p_data_path.join("node.key");
-    let identity = if config.p2p_deterministic_identity {
-        let secret_for_identity = config.get_api_key().expect("api_secret_key required for deterministic P2P identity");
-        let id = match config.p2p_identity_kdf.as_deref() {
-            Some("argon2id") => {
-                info!("P2P identity: Argon2id (hardened) derivation");
-                np2p::crypto::NodeIdentity::from_secret_hardened(secret_for_identity)
-            }
-            _ => {
-                warn!("P2P identity uses legacy fast-hash derivation (offline brute-force oracle on the API secret). Set p2p_identity_kdf: argon2id to harden — NOTE this changes the node ID and requires re-pairing storage nodes.");
-                np2p::crypto::NodeIdentity::from_secret(secret_for_identity)
-            }
-        };
-        // Persist the derived identity so tooling that reads node.key stays consistent.
-        // Overwrite if missing OR if a stale random node.key from a previous non-deterministic
-        // run is still on disk.
-        let derived_bytes = id.signing_key.to_bytes();
-        let needs_write = std::fs::read(&identity_path)
-            .map(|existing| existing.as_slice() != derived_bytes)
-            .unwrap_or(true);
-        if needs_write {
-            use std::io::Write;
-            let mut opts = std::fs::OpenOptions::new();
-            opts.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                opts.mode(0o600);
-            }
-            let mut file = opts.open(&identity_path).expect("Failed to open P2P identity file");
-            file.write_all(&derived_bytes).expect("Failed to save P2P identity file");
-            info!("Synced derived P2P identity to {:?}", identity_path);
-        }
-        info!("P2P Identity derived from api_secret (deterministic, full-disk-loss recoverable)");
-        id
-    } else if identity_path.exists() {
-        info!("Loading P2P identity from {:?}", identity_path);
-        let bytes = std::fs::read(&identity_path).expect("Failed to read P2P identity file");
-        np2p::crypto::NodeIdentity::from_secret_bytes(&bytes).expect("Invalid P2P identity file")
-    } else {
-        info!("Generating new P2P identity...");
-        let id = np2p::crypto::NodeIdentity::generate();
-        std::fs::write(&identity_path, id.signing_key.to_bytes()).expect("Failed to save P2P identity file");
-        info!("P2P Identity saved to {:?}", identity_path);
-        id
-    };
-
-        let local_node_id_hex = hex::encode(identity.node_id());
-        if let Err(e) = std::fs::write(p2p_data_path.join("node_id.txt"), &local_node_id_hex) {
-            warn!("Failed to write node_id.txt in {:?}: {}", p2p_data_path, e);
-        }
-        info!("P2P Node ID: {}", local_node_id_hex);
-
-        let p2p_service = np2p::network::P2PService::with_allowed_nodes(
-            "0.0.0.0:0".parse().unwrap(),
-            identity,
-            config.p2p_allowed_node_ids.clone(),
-        ).await.expect("Failed to initialize P2P service");
-        if config.p2p_allowed_node_ids.is_empty() {
-            warn!("P2P admission is OPEN — set p2p_allowed_node_ids in config.yaml to restrict which nodes can receive shards");
-        } else {
-            info!("P2P admission allow-list active with {} node(s)", config.p2p_allowed_node_ids.len());
-        }
-
-        let p2p_service = Arc::new(p2p_service);
-    
         if let Err(e) = services::ai_settings::load_ai_settings_from_db(&pool, &config).await {
             error!("Failed to load AI settings from database: {}", e);
         }
@@ -396,105 +314,6 @@ pub async fn run_server(config: Config) -> std::io::Result<()> {
             )
         );
     
-        if config.database_url.is_some() {
-            let replication_pool = worker_pool.0.clone();
-            let replication_config = config.clone();
-            let replication_service = p2p_service.clone();
-            let replication_token = shutdown_token.clone();
-            tokio::spawn(async move {
-                media_replication_worker::media_replication_loop(
-                    replication_pool,
-                    replication_config,
-                    replication_service,
-                    replication_token,
-                ).await;
-            });
-
-            let db_backup_pool = worker_pool.0.clone();
-            let db_backup_config = config.clone();
-            let db_backup_service = p2p_service.clone();
-            let db_backup_token = shutdown_token.clone();
-            tokio::spawn(async move {
-                db_backup_worker::db_backup_loop(
-                    db_backup_pool,
-                    db_backup_config,
-                    db_backup_service,
-                    db_backup_token,
-                ).await;
-            });
-        }
-    
-        // Discovery listener — hears UDP broadcasts (LAN) and unicast write-ins (Tailscale)
-        np2p::network::discovery::start_listener(
-            p2p_service.registry.clone(),
-            config.p2p_discovery_port,
-            hex::encode(p2p_service.identity().node_id()),
-        );
-
-        // Registry starts empty on boot — peers register as they announce via LAN/Tailscale discovery
-
-            let audit_token = shutdown_token.clone();
-            tokio::spawn(
-                crate::p2p_audit_worker::start_audit_worker(
-                    worker_pool.0.clone(),
-                    config.clone(),
-                    p2p_service.clone(),
-                    audit_token,
-                )
-            );
-
-            let rebalance_token = shutdown_token.clone();
-            tokio::spawn(
-                crate::shard_rebalance_worker::start_rebalance_worker(
-                    worker_pool.0.clone(),
-                    config.clone(),
-                    p2p_service.clone(),
-                    rebalance_token,
-                )
-            );
-        
-        let p2p_service_data = web::Data::new(p2p_service.clone());
-
-    // --- Start P2P Accept Loop ---
-    let accept_service = p2p_service.clone();
-
-    let shard_storage_path = p2p_data_path.join("shards");
-    if !shard_storage_path.exists() {
-        std::fs::create_dir_all(&shard_storage_path).ok();
-    }
-    let shard_storage = np2p::storage::DiskStorage::new(shard_storage_path).await
-        .expect("Failed to initialize shard storage");
-
-    const MAX_P2P_INBOUND_CONNECTIONS: usize = 64;
-    let inbound_conn_sem = Arc::new(tokio::sync::Semaphore::new(MAX_P2P_INBOUND_CONNECTIONS));
-
-    tokio::spawn(async move {
-        info!("P2P Accept Loop started");
-        loop {
-            if let Some(incoming) = accept_service.node().accept().await {
-                let Ok(permit) = inbound_conn_sem.clone().try_acquire_owned() else {
-                    warn!("P2P inbound connection cap ({}) reached — dropping incoming connection", MAX_P2P_INBOUND_CONNECTIONS);
-                    drop(incoming);
-                    continue;
-                };
-                let storage = shard_storage.clone();
-                let identity = accept_service.identity().clone();
-                let owner_id = identity.node_id();
-
-                tokio::spawn(async move {
-                    let _permit = permit;
-                    match incoming.await {
-                        Ok(conn) => {
-                            let handler = np2p::network::ConnectionHandler::new(conn, storage, identity)
-                                .with_allowed_owner(Some(owner_id));
-                            handler.run().await;
-                        }
-                        Err(e) => error!("Incoming P2P connection failed: {}", e),
-                    }
-                });
-            }
-        }
-    });
 
     let registry = prometheus::default_registry().clone();
 
@@ -590,7 +409,6 @@ pub async fn run_server(config: Config) -> std::io::Result<()> {
             .app_data(web::Data::new(main_pool.clone()))
             .app_data(web::Data::new(geo_pool.clone()))
             .app_data(config_data.clone())
-            .app_data(p2p_service_data.clone())
             .app_data(import_job_store.clone())
             .app_data(shared_system.clone())
             .app_data(duplicate_status.clone())
@@ -667,7 +485,7 @@ pub fn configure_api_routes(cfg: &mut web::ServiceConfig) {
         .service(services::person::set_representative_face)
         .service(services::person::merge_persons)
         .service(services::system_stats::get_system_stats)
-        .service(services::system_stats::get_p2p_daemon_status)
+        .service(services::system_stats::get_connection_info)
         .service(services::label::get_labels)
         .service(services::label::create_label)
         .service(services::label::delete_label)
@@ -679,15 +497,6 @@ pub fn configure_api_routes(cfg: &mut web::ServiceConfig) {
         .service(services::label::remove_video_label)
         .service(import_directory)
         .service(get_import_status)
-        .service(services::p2p_restore::restore_p2p_file)
-        .service(services::p2p_status::get_p2p_backup_status)
-        .service(services::p2p_status::verify_p2p_backup)
-        .service(services::p2p_status::list_p2p_backups)
-        .service(services::p2p_status::list_backup_timestamps)
-        .service(services::p2p_status::get_p2p_connection_info)
-        .service(services::p2p_status::get_discovered_peers)
-        .service(services::p2p_status::remove_p2p_node)
-        .service(services::p2p_status::trigger_rebalance)
         .service(services::duplicates::get_duplicates)
         .service(services::duplicates::get_duplicate_status)
         .service(services::duplicates::trigger_duplicate_scan)

@@ -9,14 +9,14 @@ describe("ErrorsViewer", () => {
         {
             timestamp: Math.floor(Date.now() / 1000),
             level: "ERROR",
-            target: "p2p_audit",
+            target: "ai_worker",
             message: "Repair failed for shard 123",
             fields: {},
         },
         {
             timestamp: Math.floor(Date.now() / 1000),
             level: "ERROR",
-            target: "p2p_audit",
+            target: "ai_worker",
             message: "Repair failed for shard 123",
             fields: {}, // Duplicate to test clustering
         },

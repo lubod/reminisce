@@ -7,7 +7,7 @@ use crate::config::Config;
 use crate::db::MainDbPool;
 use crate::utils;
 
-/// Load AI and Backup settings from database for the admin user on server startup
+/// Load AI settings from database for the admin user on server startup
 pub async fn load_ai_settings_from_db(
     pool: &deadpool_postgres::Pool,
     config: &Config,
@@ -26,7 +26,7 @@ pub async fn load_ai_settings_from_db(
         let settings_row = client
             .query_opt(
                 "SELECT enable_ai_descriptions, enable_embeddings, embedding_parallel_count,
-                        enable_face_detection, face_detection_parallel_count, enable_media_backup
+                        enable_face_detection, face_detection_parallel_count
                  FROM ai_settings WHERE user_id = $1",
                 &[&admin_id],
             )
@@ -39,7 +39,6 @@ pub async fn load_ai_settings_from_db(
             let embedding_parallel_count = settings.get::<_, i32>(2) as usize;
             let enable_face_detection = settings.get::<_, bool>(3);
             let face_detection_parallel_count = settings.get::<_, i32>(4) as usize;
-            let enable_media_backup = settings.get::<_, bool>(5);
 
             // Update in-memory config
             config.enable_ai_descriptions.store(enable_ai_descriptions, std::sync::atomic::Ordering::Relaxed);
@@ -47,11 +46,10 @@ pub async fn load_ai_settings_from_db(
             config.embedding_parallel_count.store(embedding_parallel_count, std::sync::atomic::Ordering::Relaxed);
             config.enable_face_detection.store(enable_face_detection, std::sync::atomic::Ordering::Relaxed);
             config.face_detection_parallel_count.store(face_detection_parallel_count, std::sync::atomic::Ordering::Relaxed);
-            config.enable_media_backup.store(enable_media_backup, std::sync::atomic::Ordering::Relaxed);
 
-            info!("Loaded Settings from DB: descriptions={}, embeddings={}, embedding_parallel={}, face_detection={}, face_parallel={}, backup={}",
+            info!("Loaded Settings from DB: descriptions={}, embeddings={}, embedding_parallel={}, face_detection={}, face_parallel={}",
                   enable_ai_descriptions, enable_embeddings, embedding_parallel_count,
-                  enable_face_detection, face_detection_parallel_count, enable_media_backup);
+                  enable_face_detection, face_detection_parallel_count);
         } else {
             // Create default settings for admin user
             client
@@ -77,7 +75,6 @@ pub struct AiSettingsResponse {
     pub embedding_parallel_count: usize,
     pub enable_face_detection: bool,
     pub face_detection_parallel_count: usize,
-    pub enable_media_backup: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -87,7 +84,6 @@ pub struct UpdateAiSettingsRequest {
     pub embedding_parallel_count: Option<usize>,
     pub enable_face_detection: Option<bool>,
     pub face_detection_parallel_count: Option<usize>,
-    pub enable_media_backup: Option<bool>,
 }
 
 #[utoipa::path(
@@ -128,7 +124,7 @@ pub async fn get_ai_settings(
     let row = client
         .query_opt(
             "SELECT enable_ai_descriptions, enable_embeddings, embedding_parallel_count,
-                    enable_face_detection, face_detection_parallel_count, enable_media_backup
+                    enable_face_detection, face_detection_parallel_count
              FROM ai_settings WHERE user_id = $1",
             &[&user_uuid],
         )
@@ -139,14 +135,13 @@ pub async fn get_ai_settings(
         })?;
 
     let (enable_ai_descriptions, enable_embeddings, embedding_parallel_count,
-         enable_face_detection, face_detection_parallel_count, enable_media_backup) = if let Some(row) = row {
+         enable_face_detection, face_detection_parallel_count) = if let Some(row) = row {
         (
             row.get::<_, bool>(0),
             row.get::<_, bool>(1),
             row.get::<_, i32>(2) as usize,
             row.get::<_, bool>(3),
             row.get::<_, i32>(4) as usize,
-            row.get::<_, bool>(5),
         )
     } else {
         // Auto-provision user from relay JWT if they don't exist locally
@@ -165,7 +160,7 @@ pub async fn get_ai_settings(
             })?;
 
         // Return defaults
-        (true, true, 10, true, 10, false)
+        (true, true, 10, true, 10)
     };
 
     // Update in-memory config to match database
@@ -174,7 +169,6 @@ pub async fn get_ai_settings(
     config.embedding_parallel_count.store(embedding_parallel_count, std::sync::atomic::Ordering::Relaxed);
     config.enable_face_detection.store(enable_face_detection, std::sync::atomic::Ordering::Relaxed);
     config.face_detection_parallel_count.store(face_detection_parallel_count, std::sync::atomic::Ordering::Relaxed);
-    config.enable_media_backup.store(enable_media_backup, std::sync::atomic::Ordering::Relaxed);
 
     Ok(HttpResponse::Ok().json(AiSettingsResponse {
         enable_ai_descriptions,
@@ -182,7 +176,6 @@ pub async fn get_ai_settings(
         embedding_parallel_count,
         enable_face_detection,
         face_detection_parallel_count,
-        enable_media_backup,
     }))
 }
 
@@ -281,10 +274,6 @@ pub async fn update_ai_settings(
         tx.execute("UPDATE ai_settings SET face_detection_parallel_count = $1, updated_at = NOW() WHERE user_id = $2", &[&(count as i32), &user_uuid]).await
             .map_err(|e| { error!("Failed to update face_detection_parallel_count: {}", e); actix_web::error::ErrorInternalServerError("Update failed") })?;
     }
-    if let Some(enable) = req.enable_media_backup {
-        tx.execute("UPDATE ai_settings SET enable_media_backup = $1, updated_at = NOW() WHERE user_id = $2", &[&enable, &user_uuid]).await
-            .map_err(|e| { error!("Failed to update enable_media_backup: {}", e); actix_web::error::ErrorInternalServerError("Update failed") })?;
-    }
 
     tx.commit().await.map_err(|e| {
         error!("Failed to commit settings update: {}", e);
@@ -295,7 +284,7 @@ pub async fn update_ai_settings(
     let row = client
         .query_one(
             "SELECT enable_ai_descriptions, enable_embeddings, embedding_parallel_count,
-                    enable_face_detection, face_detection_parallel_count, enable_media_backup
+                    enable_face_detection, face_detection_parallel_count
              FROM ai_settings WHERE user_id = $1",
             &[&user_uuid],
         )
@@ -310,7 +299,6 @@ pub async fn update_ai_settings(
     let embedding_parallel_count = row.get::<_, i32>(2) as usize;
     let enable_face_detection = row.get::<_, bool>(3);
     let face_detection_parallel_count = row.get::<_, i32>(4) as usize;
-    let enable_media_backup = row.get::<_, bool>(5);
 
     // Update in-memory config
     config.enable_ai_descriptions.store(enable_ai_descriptions, std::sync::atomic::Ordering::Relaxed);
@@ -318,11 +306,10 @@ pub async fn update_ai_settings(
     config.embedding_parallel_count.store(embedding_parallel_count, std::sync::atomic::Ordering::Relaxed);
     config.enable_face_detection.store(enable_face_detection, std::sync::atomic::Ordering::Relaxed);
     config.face_detection_parallel_count.store(face_detection_parallel_count, std::sync::atomic::Ordering::Relaxed);
-    config.enable_media_backup.store(enable_media_backup, std::sync::atomic::Ordering::Relaxed);
 
-    info!("Updated settings for user {}: descriptions={}, embeddings={}, embedding_parallel={}, face_detection={}, face_parallel={}, backup={}",
+    info!("Updated settings for user {}: descriptions={}, embeddings={}, embedding_parallel={}, face_detection={}, face_parallel={}",
           user_uuid, enable_ai_descriptions, enable_embeddings, embedding_parallel_count,
-          enable_face_detection, face_detection_parallel_count, enable_media_backup);
+          enable_face_detection, face_detection_parallel_count);
 
     Ok(HttpResponse::Ok().json(AiSettingsResponse {
         enable_ai_descriptions,
@@ -330,6 +317,5 @@ pub async fn update_ai_settings(
         embedding_parallel_count,
         enable_face_detection,
         face_detection_parallel_count,
-        enable_media_backup,
     }))
 }

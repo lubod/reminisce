@@ -5,8 +5,6 @@ use sysinfo::{System, SystemExt, CpuExt, DiskExt};
 use std::sync::{Arc, Mutex};
 use crate::config::Config;
 use crate::utils;
-use crate::db::MainDbPool;
-use np2p::network::P2PService;
 
 pub type SharedSystem = Arc<Mutex<System>>;
 
@@ -48,18 +46,6 @@ pub struct SystemStatsResponse {
     pub gpu_memory_total_mb: Option<f32>,
     pub cpu_temp_celsius: Option<f32>,
     pub gpu_temp_celsius: Option<f32>,
-}
-
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
-pub struct P2PDaemonStatus {
-    pub is_healthy: bool,
-    pub node_id: String,
-    pub active_peers: usize,
-    pub blobs_stored: i64,
-    pub bytes_stored: i64,
-    pub bytes_uploaded: i64,
-    pub files_uploaded: i64,
-    pub p2p_peer_count: usize,
 }
 
 /// Find a hwmon sensor by its `name` file and return `temp1_input` in °C.
@@ -196,51 +182,59 @@ pub async fn get_system_stats(
     Ok(HttpResponse::Ok().json(response))
 }
 
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct ConnectionInfoResponse {
+    pub local_ip: Option<String>,
+    /// Tailscale URL or IP/hostname to reach this server over Tailscale (for Android on the tailnet).
+    pub tailscale_url: Option<String>,
+}
+
+/// Inspects active network interfaces for a Tailscale CGNAT IPv4 address (100.64.0.0/10).
+fn detect_tailscale_ip() -> Option<String> {
+    let ifaces = get_if_addrs::get_if_addrs().ok()?;
+    for iface in ifaces {
+        if let get_if_addrs::IfAddr::V4(v4) = iface.addr {
+            let octets = v4.ip.octets();
+            if octets[0] == 100 && (octets[1] & 0b1100_0000) == 64 {
+                return Some(v4.ip.to_string());
+            }
+        }
+    }
+    None
+}
+
 #[utoipa::path(
     get,
-    path = "/api/p2p-daemon-status",
+    path = "/api/connection-info",
     responses(
-        (status = 200, description = "Status of the internal P2P engine", body = P2PDaemonStatus),
-        (status = 401, description = "Unauthorized")
+        (status = 200, description = "Server connection info for Android QR pairing", body = ConnectionInfoResponse),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Forbidden")
     ),
     tag = "System"
 )]
-#[get("/p2p-daemon-status")]
-pub async fn get_p2p_daemon_status(
+#[get("/connection-info")]
+pub async fn get_connection_info(
     req: HttpRequest,
     config: web::Data<Config>,
-    p2p_service: web::Data<Arc<P2PService>>,
-    pool: web::Data<MainDbPool>,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let claims = match utils::authenticate_request(&req, "get_p2p_daemon_status", config.get_api_key()).await {
-        Ok(claims) => claims,
-        Err(response) => return Ok(response),
+    let claims = match utils::authenticate_request(&req, "get_connection_info", config.get_api_key()).await {
+        Ok(c) => c,
+        Err(r) => return Ok(r),
     };
-
     if claims.role != "admin" {
-        return Ok(HttpResponse::Forbidden().json(serde_json::json!({
-            "error": "Forbidden: Admin role required to access P2P daemon status"
-        })));
+        return Ok(HttpResponse::Forbidden().json(serde_json::json!({"error": "admin required"})));
     }
 
-    let client = utils::get_db_client(&pool.0).await?;
+    let local_ip = req.connection_info().host()
+        .split(':').next()
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
 
-    // Count peers
-    let peer_count: i64 = client.query_one("SELECT COUNT(*) FROM p2p_nodes WHERE is_active = TRUE", &[]).await
-        .map(|row| row.get(0)).unwrap_or(0);
+    let tailscale_url = config.tailscale_url.clone().or_else(detect_tailscale_ip);
 
-    // Count shards
-    let shard_count: i64 = client.query_one("SELECT COUNT(*) FROM p2p_shards", &[]).await
-        .map(|row| row.get(0)).unwrap_or(0);
-
-    Ok(HttpResponse::Ok().json(P2PDaemonStatus {
-        is_healthy: true,
-        node_id: hex::encode(p2p_service.identity().node_id()),
-        active_peers: peer_count as usize,
-        blobs_stored: shard_count,
-        bytes_stored: 0, // In-memory tracking could be added
-        bytes_uploaded: 0,
-        files_uploaded: 0,
-        p2p_peer_count: p2p_service.registry.len(),
+    Ok(HttpResponse::Ok().json(ConnectionInfoResponse {
+        local_ip,
+        tailscale_url,
     }))
 }

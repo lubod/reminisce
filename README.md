@@ -11,7 +11,7 @@ Reminisce lets you back up photos and videos from your phone to your own server,
 - **Face recognition** — InsightFace clusters faces into people; name them and search by person
 - **Photo orientation auto-fix** — photos without EXIF orientation are analyzed by an AI orientation classifier (BEiT); the Orientation tab lists them for manual review
 - **Location tagging** — GPS reverse-geocoding (offline PostGIS database, no API key required)
-- **P2P distributed storage** — files are erasure-coded (3/5 Reed-Solomon) and distributed across your own storage nodes, with no single point of failure
+- **Optional standalone backup** — distributed encrypted P2P backup has been extracted into the independent `np2p-backup` project
 - **Cross-device deduplication** — the same photo from multiple phones is stored once
 - **Android client** — automatic background backup from your phone
 - **AGPL v3** — fully open source, self-hostable, no telemetry
@@ -28,7 +28,6 @@ Android / Web client
    │     ├── SigLIP2 — image & text embeddings
    │     ├── SmolVLM-500M — image descriptions
    │     └── InsightFace — face detection (CPU)
-   └── np2p storage nodes (QUIC/ChaCha20Poly1305)
 ```
 
 ## Documentation
@@ -36,7 +35,6 @@ Android / Web client
 | Document | Description |
 |----------|-------------|
 | [docs/architecture.md](docs/architecture.md) | System diagram, crate responsibilities, workers, auth |
-| [docs/p2p-backup.md](docs/p2p-backup.md) | P2P erasure coding, encryption, repair, restore |
 | [docs/database.md](docs/database.md) | Table reference, index strategy, migrations |
 | [docs/deployment.md](docs/deployment.md) | Docker setup, config reference, storage nodes, observability |
 | [docs/SECURITY.md](docs/SECURITY.md) | Security posture, auth/crypto boundaries, hardening logs |
@@ -85,7 +83,7 @@ curl -X POST http://localhost:8080/api/auth/setup \
 See [DEV_SETUP.md](DEV_SETUP.md) for a full local development guide with hot-reload for both the Rust backend and React frontend.
 
 ```bash
-# Start infrastructure (databases, AI, P2P nodes, nginx)
+# Start infrastructure (databases, AI, nginx)
 ./dev start
 
 # Run the Rust server with live reload
@@ -102,7 +100,6 @@ See [DEV_SETUP.md](DEV_SETUP.md) for a full local development guide with hot-rel
 
 - **Generate a unique `api_secret_key`:** `openssl rand -base64 32`
 - **Don't expose port 8080** to the internet — run behind a VPN or firewall
-- **Encrypt storage node disks** (LUKS/FileVault) if physically accessible to others
 
 ## AI Service
 

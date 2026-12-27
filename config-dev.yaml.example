@@ -16,13 +16,9 @@ api_secret_key: "CHANGE_ME_run_openssl_rand_base64_32"
 images_dir: "uploaded_images"
 videos_dir: "uploaded_videos"
 
-# P2P Configuration (LAN broadcast + Tailscale unicast write-in)
-p2p_data_dir: "data/p2p"
 # Derive P2P identity from api_secret_key using Argon2id so full-disk-loss recovery
 # from RPi backups requires only api_secret_key (no separate node.key backup needed).
 # NOTE: changing these values produces a new node_id — re-pin --authorized-node-id on RPis.
-p2p_deterministic_identity: true
-p2p_identity_kdf: "argon2id"
 # Optional Tailscale URL or IP/hostname for the Android setup QR code.
 # tailscale_url: "https://100.x.y.z:28444"
 
@@ -43,11 +39,9 @@ environment: "development"
 # ─── Hardening options (2026-08) ───────────────────────────────
 # Mesh admission: only these storage-node IDs may receive shards.
 # Empty/absent = open admission (a warning is logged at startup).
-# p2p_allowed_node_ids:
 #   - <64-hex-home-server-node-id>
 #   - <64-hex-storage-node-id>
 #
-# Identity KDF is configured above under P2P Configuration (defaulting to argon2id).
 # Extra CORS origins (the SPA is same-origin; usually leave empty).
 # cors_allowed_origins:
 #   - https://photos.example.com

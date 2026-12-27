@@ -32,8 +32,6 @@ HTTP API handlers grouped by feature domain. All REST endpoints exposed by Remin
 | [map.rs](map.rs) | Paginated geotagged media points for map clustering (`/map/media`) |
 | [media.rs](media.rs) | Core media gallery CRUD, pagination, streaming, deletion |
 | [observability.rs](observability.rs) | In-app observability API: logs, alerts, errors, and AI GPU status (`/admin/gpu`) |
-| [p2p_restore.rs](p2p_restore.rs) | Trigger p2p node network restore for missing media |
-| [p2p_status.rs](p2p_status.rs) | P2P network topology, node status, shard stats, Android QR connection info (`local_ip`, `tailscale_url`) |
 | [person.rs](person.rs) | Person profile management, face clustering & naming |
 | [pool_stats.rs](pool_stats.rs) | DB connection pool metrics and active pool telemetry |
 | [quality.rs](quality.rs) | Media quality score assessment queries |

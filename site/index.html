@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
   <title>Reminisce | Self-Hosted Photo Backup &amp; AI Search</title>
-  <meta name="description" content="Back up photos and videos from Android to your own hardware with encrypted 3/5 P2P redundancy and local AI semantic search. Open source (AGPL v3), zero telemetry.">
+  <meta name="description" content="Back up photos and videos from Android to your own hardware with local AI semantic search, face recognition, and offline location tagging. Open source (AGPL v3), zero telemetry.">
   <link rel="canonical" href="https://www.openreminisce.org/">
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
   <meta property="og:title" content="Reminisce | Self-Hosted Photo Backup &amp; AI Search">
-  <meta property="og:description" content="Personal photo and video backup on your own hardware with local AI search, face recognition, and encrypted P2P storage. Zero cloud subscription.">
+  <meta property="og:description" content="Personal photo and video backup on your own hardware with local AI search, face recognition, and offline location tagging. Zero cloud subscription.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://www.openreminisce.org/">
   <meta property="og:image" content="https://www.openreminisce.org/logo.svg">
@@ -94,8 +94,8 @@
           </article>
 
           <article class="feature-card">
-            <h3>Encrypted P2P Backup</h3>
-            <p>Media and daily database dumps are encrypted with ChaCha20-Poly1305 (Argon2id key wrapping), split with 3/5 Reed-Solomon erasure coding, and synced over LAN or Tailscale.</p>
+            <h3>Content-Hash Deduplication</h3>
+            <p>BLAKE3 content hashing automatically skips duplicate photos and videos across devices while keeping full source history.</p>
           </article>
 
           <article class="feature-card">
@@ -137,7 +137,6 @@ Reminisce API (Rust / Actix-web)
   |     |-- SigLIP2 embeddings
   |     |-- SmolVLM-500M descriptions
   |     +-- InsightFace clustering
-  +-- np2pd storage nodes
         (QUIC / ChaCha20-Poly1305 / 3-of-5 EC)</code></pre>
           </figure>
 

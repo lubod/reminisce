@@ -71,7 +71,6 @@
       <ol>
         <li><strong>Delete media:</strong> Select and delete photos or videos from the web or Android gallery, then empty the <strong>Trash</strong> so files are permanently removed from disk.</li>
         <li><strong>Delete the user account:</strong> In your self-hosted PostgreSQL database (<code>reminisce_db</code>), remove the user row from the <code>users</code> table (or disable/delete it via your server admin process). Removing the user revokes associated tokens and removes database references.</li>
-        <li><strong>Storage nodes (P2P backup):</strong> Unreferenced encrypted shards belonging to deleted media are automatically pruned by the Reminisce P2P Audit Worker. Historical database snapshots rotate out according to your configured <code>db_backup_retention_count</code> (default 7 days; immediately removable by deleting old snapshots from <code>db_backups</code> and running cleanup).</li>
       </ol>
 
       <h2>3. Need Assistance?</h2>

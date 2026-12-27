@@ -170,14 +170,12 @@ pub async fn get_admin_pipeline(
     let gathered = prometheus::gather();
     let common = |name: &str| gathered.iter().find(|f| f.get_name() == name);
 
-    let mut workers: Vec<WorkerStats> = Vec::with_capacity(6);
+    let mut workers: Vec<WorkerStats> = Vec::with_capacity(4);
     for (name, id, label) in [
         ("embedding_duration_seconds", "embedding", "Embedding"),
         ("ai_description_duration_seconds", "description", "Description"),
         ("face_detection_duration_seconds", "face_detection", "Face detection"),
         ("face_clustering_duration_seconds", "face_clustering", "Face clustering"),
-        ("backup_duration_seconds", "backup", "Media backup"),
-        ("db_backup_duration_seconds", "db_backup", "DB backup"),
     ] {
         workers.push(histogram_stats(common(name), id, label));
     }
@@ -228,7 +226,6 @@ fn series_unit(name: &str) -> &'static str {
     match name {
         "system_cpu_percent" | "system_mem_percent" | "system_disk_used_percent" | "db_pool_util_percent" => "%",
         "system_disk_free_gb" => "GB",
-        "backup_peers_available" => "peers",
         "backlog_description" | "backlog_embedding" | "backlog_face" => "images",
         "ai_descriptions_per_hr" | "ai_embeddings_per_hr" | "ai_faces_per_hr" | "ai_errors_per_hr" | "http_requests_per_hr" => "/hr",
         _ => "ms",

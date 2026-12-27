@@ -103,74 +103,6 @@ services:
     command: ["/app/config.yaml"]
     restart: unless-stopped
 
-  # === P2P STORAGE NODES ===
-  # network_mode: host so UDP broadcasts reach the LAN (and other PCs on the same network).
-  # Each node announces itself; the main server listens on port 5066 for announcements.
-  storage-node-1:
-    image: lubod/reminisce-p2p:latest
-    container_name: p2p-dev-node-1
-    network_mode: host
-    command: >
-      np2pd --listen 0.0.0.0:5050
-            --allow-unpinned
-            --data-dir /data
-            --discovery-port 5066
-    volumes:
-      - p2p_dev_data_1:/data
-    restart: unless-stopped
-
-  storage-node-2:
-    image: lubod/reminisce-p2p:latest
-    container_name: p2p-dev-node-2
-    network_mode: host
-    command: >
-      np2pd --listen 0.0.0.0:5051
-            --allow-unpinned
-            --data-dir /data
-            --discovery-port 5066
-    volumes:
-      - p2p_dev_data_2:/data
-    restart: unless-stopped
-
-  storage-node-3:
-    image: lubod/reminisce-p2p:latest
-    container_name: p2p-dev-node-3
-    network_mode: host
-    command: >
-      np2pd --listen 0.0.0.0:5052
-            --allow-unpinned
-            --data-dir /data
-            --discovery-port 5066
-    volumes:
-      - p2p_dev_data_3:/data
-    restart: unless-stopped
-
-  storage-node-4:
-    image: lubod/reminisce-p2p:latest
-    container_name: p2p-dev-node-4
-    network_mode: host
-    command: >
-      np2pd --listen 0.0.0.0:5053
-            --allow-unpinned
-            --data-dir /data
-            --discovery-port 5066
-    volumes:
-      - p2p_dev_data_4:/data
-    restart: unless-stopped
-
-  storage-node-5:
-    image: lubod/reminisce-p2p:latest
-    container_name: p2p-dev-node-5
-    network_mode: host
-    command: >
-      np2pd --listen 0.0.0.0:5054
-            --allow-unpinned
-            --data-dir /data
-            --discovery-port 5066
-    volumes:
-      - p2p_dev_data_5:/data
-    restart: unless-stopped
-
   # === CLIENT (React app served via nginx) ===
   client:
     build:
@@ -201,8 +133,3 @@ volumes:
   face_dev_model_cache:
   client_dev_ssl:
   reminisce_dev_p2p_data:
-  p2p_dev_data_1:
-  p2p_dev_data_2:
-  p2p_dev_data_3:
-  p2p_dev_data_4:
-  p2p_dev_data_5:

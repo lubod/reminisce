@@ -2,19 +2,17 @@ import { useEffect, useState } from "react";
 import { observer } from "mobx-react-lite";
 import { useStore } from "../stores/RootStore";
 import { logger } from "../utils/logger";
-import { Users, Cpu, Upload, Shield, TrendingUp, RefreshCw, Smartphone, Settings } from "lucide-react";
+import { Users, Cpu, Upload, TrendingUp, RefreshCw, Smartphone, Settings } from "lucide-react";
 import { DirectoryImportModal } from "./DirectoryImportModal";
 import { ServerImportModal } from "./ServerImportModal";
 import { AndroidConnectionQR } from "./AndroidConnectionQR";
 import { UserManagement } from "./UserManagement";
 import { OverviewTab } from "./Dashboard/OverviewTab";
 import { ImportTab } from "./Dashboard/ImportTab";
-import { BackupTab } from "./Dashboard/BackupTab";
 import { SystemTab } from "./Dashboard/SystemTab";
 import { SettingsTab } from "./Dashboard/SettingsTab";
-import { VerifyBackupModal } from "./Dashboard/VerifyBackupModal";
 
-type DashboardTab = 'overview' | 'import' | 'system' | 'backup' | 'settings' | 'app' | 'users';
+type DashboardTab = 'overview' | 'import' | 'system' | 'settings' | 'app' | 'users';
 
 export const Dashboard = observer(() => {
     const { statsStore, authStore, uiStore, systemStore } = useStore();
@@ -28,13 +26,9 @@ export const Dashboard = observer(() => {
     const [embeddingParallelCount, setEmbeddingParallelCount] = useState<number>(10);
     const [enableFaceDetection, setEnableFaceDetection] = useState<boolean>(true);
     const [faceDetectionParallelCount, setFaceDetectionParallelCount] = useState<number>(3);
-    const [enableMediaBackup, setEnableMediaBackup] = useState<boolean>(false);
 
     const [showImportModal, setShowImportModal] = useState<boolean>(false);
     const [showServerImportModal, setShowServerImportModal] = useState<boolean>(false);
-    const [showVerifyModal, setShowVerifyModal] = useState<boolean>(false);
-    const [isVerifying, setIsVerifying] = useState<boolean>(false);
-    const [isRebalancing, setIsRebalancing] = useState<boolean>(false);
 
     useEffect(() => {
         if (isAdmin) statsStore.fetchAllStats();
@@ -75,12 +69,6 @@ export const Dashboard = observer(() => {
                 void systemStore.loadSeries();
             } else if (activeTab === 'overview') {
                 void statsStore.fetchSystemStats();
-            } else if (activeTab === 'backup') {
-                const reb = statsStore.p2pBackupStatus?.rebalance;
-                if (!(reb?.is_active || (reb && reb.progress_percent < 100))) {
-                    void statsStore.fetchP2PBackupStatus();
-                    void statsStore.fetchDiscoveredPeers();
-                }
             }
         };
 
@@ -99,34 +87,6 @@ export const Dashboard = observer(() => {
         };
     }, [statsStore, systemStore, isAdmin, activeTab]);
 
-    // Adaptive fast-polling on the backup tab when rebalancing is active
-    useEffect(() => {
-        if (isAdmin && activeTab === 'backup') {
-            void statsStore.fetchP2PBackupStatus();
-            void statsStore.fetchDiscoveredPeers();
-
-            const fastInterval = setInterval(() => {
-                if (document.hidden !== false) return;
-                const reb = statsStore.p2pBackupStatus?.rebalance;
-                if (reb?.is_active || (reb && reb.progress_percent < 100)) {
-                    void statsStore.fetchP2PBackupStatus();
-                    void statsStore.fetchDiscoveredPeers();
-                }
-            }, 4000);
-            return () => clearInterval(fastInterval);
-        }
-    }, [isAdmin, activeTab, statsStore]);
-
-    // Verify modal: close on Escape
-    useEffect(() => {
-        if (!showVerifyModal) return;
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === "Escape") setShowVerifyModal(false);
-        };
-        document.addEventListener("keydown", handleKeyDown);
-        return () => document.removeEventListener("keydown", handleKeyDown);
-    }, [showVerifyModal]);
-
     // Update local state when settings are loaded
     useEffect(() => {
         if (statsStore.aiSettings) {
@@ -135,7 +95,6 @@ export const Dashboard = observer(() => {
             setEmbeddingParallelCount(statsStore.aiSettings.embedding_parallel_count);
             setEnableFaceDetection(statsStore.aiSettings.enable_face_detection);
             setFaceDetectionParallelCount(statsStore.aiSettings.face_detection_parallel_count);
-            setEnableMediaBackup(statsStore.aiSettings.enable_media_backup);
         }
     }, [statsStore.aiSettings]);
 
@@ -144,7 +103,7 @@ export const Dashboard = observer(() => {
             <div className="p-8 text-center bg-gray-800 rounded-lg border border-gray-700 mt-4">
                 <Users className="w-12 h-12 text-gray-500 mx-auto mb-4" />
                 <h2 className="text-xl font-bold text-gray-100">Access Restricted</h2>
-                <p className="text-gray-400 mt-2">Only administrators can view system statistics and backups.</p>
+                <p className="text-gray-400 mt-2">Only administrators can view system statistics.</p>
             </div>
         );
     }
@@ -157,38 +116,10 @@ export const Dashboard = observer(() => {
                 embedding_parallel_count: embeddingParallelCount,
                 enable_face_detection: enableFaceDetection,
                 face_detection_parallel_count: faceDetectionParallelCount,
-                enable_media_backup: enableMediaBackup,
             });
         } catch (error) {
             logger.error("Failed to update settings:", error);
             uiStore.setError("Failed to update settings");
-        }
-    };
-
-    const handleVerifyBackup = async () => {
-        setIsVerifying(true);
-        setShowVerifyModal(true);
-        try {
-            await statsStore.verifyP2PBackup();
-        } catch {
-            // Error handled in store
-        } finally {
-            setIsVerifying(false);
-        }
-    };
-
-    const handleForceRebalance = async () => {
-        setIsRebalancing(true);
-        try { await statsStore.forceRebalance(); }
-        finally { setIsRebalancing(false); }
-    };
-
-    const handleRemoveNode = async (peerId: string, shardCount: number) => {
-        if (!window.confirm(`Remove offline node ${peerId.substring(0, 16)}... and delete its ${shardCount} shards?`)) return;
-        try {
-            await statsStore.removeNode(peerId);
-        } catch {
-            // error toast shown by store
         }
     };
 
@@ -207,9 +138,6 @@ export const Dashboard = observer(() => {
                 </button>
                 <button onClick={() => setActiveTab('import')} className={tabClass('import')}>
                     <Upload size={18} /> Import
-                </button>
-                <button onClick={() => setActiveTab('backup')} className={tabClass('backup')}>
-                    <Shield size={18} /> Backup
                 </button>
                 <button onClick={() => setActiveTab('system')} className={tabClass('system')}>
                     <Cpu size={18} /> System
@@ -243,20 +171,6 @@ export const Dashboard = observer(() => {
                                 onOpenServerImport={() => setShowServerImportModal(true)}
                             />
                         )}
-                        {activeTab === 'backup' && (
-                            <BackupTab
-                                stats={statsStore.stats}
-                                p2pStatus={statsStore.p2pBackupStatus}
-                                discoveredPeers={statsStore.discoveredPeers || []}
-                                isVerifying={isVerifying}
-                                isRebalancing={isRebalancing}
-                                isLoadingStatus={statsStore.isP2PBackupStatsLoading}
-                                onVerifyBackup={handleVerifyBackup}
-                                onForceRebalance={handleForceRebalance}
-                                onRefreshStatus={() => statsStore.fetchP2PBackupStatus()}
-                                onRemoveNode={handleRemoveNode}
-                            />
-                        )}
                         {activeTab === 'system' && (
                             <SystemTab
                                 systemStats={statsStore.systemStats}
@@ -287,14 +201,6 @@ export const Dashboard = observer(() => {
             {/* Modals */}
             {showImportModal && <DirectoryImportModal onClose={() => setShowImportModal(false)} />}
             {showServerImportModal && <ServerImportModal onClose={() => setShowServerImportModal(false)} />}
-            {showVerifyModal && (
-                <VerifyBackupModal
-                    isVerifying={isVerifying}
-                    verificationResult={statsStore.verificationResult}
-                    onClose={() => setShowVerifyModal(false)}
-                    onStartVerification={handleVerifyBackup}
-                />
-            )}
         </div>
     );
 });

@@ -252,11 +252,6 @@ pub async fn run_migrations_with_schema(pool: &Pool, init_sql: &str) -> Result<(
         }
     }
 
-    // Ensure dynamic sharding columns exist for backward compatibility
-    let _ = client.execute("ALTER TABLE images ADD COLUMN IF NOT EXISTS p2p_data_shards INTEGER DEFAULT 3", &[]).await;
-    let _ = client.execute("ALTER TABLE images ADD COLUMN IF NOT EXISTS p2p_parity_shards INTEGER DEFAULT 2", &[]).await;
-    let _ = client.execute("ALTER TABLE videos ADD COLUMN IF NOT EXISTS p2p_data_shards INTEGER DEFAULT 3", &[]).await;
-    let _ = client.execute("ALTER TABLE videos ADD COLUMN IF NOT EXISTS p2p_parity_shards INTEGER DEFAULT 2", &[]).await;
 
     // --- Versioned migrations (each runs exactly once) ---
     client.execute(
@@ -280,6 +275,7 @@ pub async fn run_migrations_with_schema(pool: &Pool, init_sql: &str) -> Result<(
         ("009", include_str!("../db/migrations/009_replication_attempt.sql")),
         ("010", include_str!("../db/migrations/010_ai_poison.sql")),
         ("011", include_str!("../db/migrations/011_scale_indexes_and_bigint.sql")),
+        ("012", include_str!("../db/migrations/012_drop_p2p_backup.sql")),
     ];
 
     for (version, sql) in migrations {

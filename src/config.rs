@@ -24,8 +24,6 @@ pub struct Config {
     // AI service configuration (gRPC; legacy HTTP URLs removed)
     #[serde(default = "default_ai_grpc_url")]
     pub ai_grpc_url: String,
-    #[serde(skip)]
-    pub enable_media_backup: Arc<AtomicBool>,
     #[serde(default)]
     pub allowed_import_dirs: Option<Vec<String>>,
     // CORS allowlist for browser clients. Empty (default) = same-origin only;
@@ -36,15 +34,6 @@ pub struct Config {
     // rate-limit key (e.g. the nginx host). Loopback is always trusted.
     #[serde(default)]
     pub rate_limit_trusted_proxies: Vec<String>,
-    // P2P mesh admission control: storage-node IDs (64-hex, from each node's
-    // startup log) allowed to receive shards. Empty = open admission (legacy).
-    #[serde(default)]
-    pub p2p_allowed_node_ids: Vec<String>,
-    // Node identity derivation: "legacy" (fast BLAKE3, default) or "argon2id"
-    // (memory-hard; produces a NEW node_id — storage nodes must re-pair).
-    #[serde(default)]
-    pub p2p_identity_kdf: Option<String>,
-
     // Database connection pool configuration
     #[serde(default = "default_db_tls")]
     pub db_tls: bool,
@@ -85,31 +74,10 @@ pub struct Config {
     #[serde(default = "default_port")]
     pub port: u16,
 
-    #[serde(default = "default_p2p_data_dir")]
-    pub p2p_data_dir: String,
-
-    /// Derive the P2P node identity deterministically from `api_secret_key` instead
-    /// of a random `node.key` file. The node_id then becomes recoverable from the
-    /// master secret alone — a prerequisite for true full-disk-loss recovery.
-    /// NOTE: enabling changes the node_id; storage nodes must (re)pin this node_id
-    /// as their authorized owner. Intended for new setups or after re-registering nodes.
-    #[serde(default)]
-    pub p2p_deterministic_identity: bool,
-
-    // P2P Storage — dynamic discovery (LAN broadcast / Tailscale unicast write-in)
-    /// UDP port to listen on for LAN broadcast and Tailscale unicast announcements from storage nodes.
-    #[serde(default = "default_p2p_discovery_port")]
-    pub p2p_discovery_port: u16,
-
     /// Optional Tailscale URL or IP/hostname (e.g. "https://100.x.y.z:28443" or "100.x.y.z")
     /// to include in the Android setup QR code alongside the LAN URL.
     #[serde(default)]
     pub tailscale_url: Option<String>,
-
-    #[serde(default = "default_p2p_data_shards")]
-    pub p2p_data_shards: usize,
-    #[serde(default = "default_p2p_parity_shards")]
-    pub p2p_parity_shards: usize,
 
     #[serde(default)]
     pub workers: WorkerConfig,
@@ -127,35 +95,11 @@ pub struct WorkerConfig {
     #[serde(default = "default_duplicate_max")]
     pub duplicate_max_secs: u64,
 
-    #[serde(default = "default_replication_min")]
-    pub replication_min_secs: u64,
-    #[serde(default = "default_replication_max")]
-    pub replication_max_secs: u64,
-    /// How many media files to shard+replicate per worker cycle.
-    #[serde(default = "default_replication_batch_size")]
-    pub replication_batch_size: i64,
-
-    #[serde(default = "default_audit_min")]
-    pub audit_min_secs: u64,
-    #[serde(default = "default_audit_max")]
-    pub audit_max_secs: u64,
-
-    #[serde(default = "default_rebalance_min")]
-    pub rebalance_min_secs: u64,
-    #[serde(default = "default_rebalance_max")]
-    pub rebalance_max_secs: u64,
-
     #[serde(default = "default_verification_min")]
     pub verification_min_secs: u64,
     #[serde(default = "default_verification_max")]
     pub verification_max_secs: u64,
 
-    #[serde(default = "default_db_backup_interval")]
-    pub db_backup_interval_secs: u64,
-    #[serde(default = "default_db_backup_retention")]
-    pub db_backup_retention_count: i64,
-    #[serde(default = "default_db_backup_enabled")]
-    pub db_backup_enabled: bool,
 }
 
 impl Default for WorkerConfig {
@@ -165,18 +109,8 @@ impl Default for WorkerConfig {
             ai_max_secs: default_ai_max(),
             duplicate_min_millis: default_duplicate_min(),
             duplicate_max_secs: default_duplicate_max(),
-            replication_min_secs: default_replication_min(),
-            replication_max_secs: default_replication_max(),
-            replication_batch_size: default_replication_batch_size(),
-            audit_min_secs: default_audit_min(),
-            audit_max_secs: default_audit_max(),
-            rebalance_min_secs: default_rebalance_min(),
-            rebalance_max_secs: default_rebalance_max(),
             verification_min_secs: default_verification_min(),
             verification_max_secs: default_verification_max(),
-            db_backup_interval_secs: default_db_backup_interval(),
-            db_backup_retention_count: default_db_backup_retention(),
-            db_backup_enabled: default_db_backup_enabled(),
         }
     }
 }
@@ -187,25 +121,8 @@ fn default_ai_max() -> u64 { 30 }
 fn default_duplicate_min() -> u64 { 200 }
 fn default_duplicate_max() -> u64 { 300 }
 
-fn default_replication_min() -> u64 { 5 }
-fn default_replication_max() -> u64 { 20 }
-fn default_replication_batch_size() -> i64 { 50 }
-
-fn default_audit_min() -> u64 { 60 }
-fn default_audit_max() -> u64 { 3600 }
-
-fn default_rebalance_min() -> u64 { 5 }
-fn default_rebalance_max() -> u64 { 3600 }
-
 fn default_verification_min() -> u64 { 1 }
 fn default_verification_max() -> u64 { 10 }
-
-fn default_db_backup_interval() -> u64 { 86400 } // 24 hours
-fn default_db_backup_retention() -> i64 { 7 } // keep last 7 snapshots
-fn default_db_backup_enabled() -> bool { true }
-
-fn default_p2p_data_shards() -> usize { 3 }
-fn default_p2p_parity_shards() -> usize { 2 }
 
 fn default_port() -> u16 {
     8080
@@ -241,14 +158,6 @@ fn default_db_pool_min_size() -> usize {
 
 fn default_db_pool_timeout_secs() -> u64 {
     30
-}
-
-fn default_p2p_data_dir() -> String {
-    "data/p2p".to_string()
-}
-
-fn default_p2p_discovery_port() -> u16 {
-    5066
 }
 
 /// Warn (loudly) if a config file that contains the master secret is readable by
@@ -307,7 +216,6 @@ impl Config {
         config.face_detection_parallel_count = Arc::new(AtomicUsize::new(10));
         config.enable_orientation_detection = Arc::new(AtomicBool::new(true));
         config.orientation_detection_parallel_count = Arc::new(AtomicUsize::new(10));
-        config.enable_media_backup = Arc::new(AtomicBool::new(false));
         Ok(config)
     }
 
@@ -371,10 +279,7 @@ mod tests {
         assert!(cfg.enable_local_geocoding);
         assert_eq!(cfg.get_images_dir(), "uploaded_images");
         assert_eq!(cfg.get_videos_dir(), "uploaded_videos");
-        assert_eq!(cfg.p2p_data_shards, 3);
-        assert_eq!(cfg.p2p_parity_shards, 2);
         assert!(cfg.enable_ai_descriptions.load(Ordering::Relaxed));
-        assert!(!cfg.enable_media_backup.load(Ordering::Relaxed));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -389,8 +294,6 @@ database_url: "postgres://u:p@h:5432/db"
 db_pool_max_size: 8
 images_dir: "/data/images"
 videos_dir: "/data/videos"
-p2p_data_shards: 5
-p2p_deterministic_identity: true
 "#;
         std::fs::write(&path, yaml).unwrap();
         let cfg = Config::from_file(&path).expect("config should parse");
@@ -404,8 +307,6 @@ p2p_deterministic_identity: true
         assert_eq!(cfg.db_pool_max_size, 8);
         assert_eq!(cfg.get_images_dir(), "/data/images");
         assert_eq!(cfg.get_videos_dir(), "/data/videos");
-        assert_eq!(cfg.p2p_data_shards, 5);
-        assert!(cfg.p2p_deterministic_identity);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

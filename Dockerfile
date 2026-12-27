@@ -38,24 +38,13 @@ ARG CARGO_BUILD_JOBS=24
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release -j ${CARGO_BUILD_JOBS} && \
     mkdir -p /app/bin && \
-    cp target/release/reminisce /app/bin/reminisce && \
-    cp target/release/disaster_recovery /app/bin/disaster_recovery && \
-    cp target/release/p2p_restore /app/bin/p2p_restore
+    cp target/release/reminisce /app/bin/reminisce
 
 # Stage 4: Runtime
 FROM debian:bookworm-slim@sha256:abd67ffcfa541b485a3dff59865ab629aa048a6c613e639d36e7456b0b229241
 
-# PostgreSQL 16 client (matches the server; Debian bookworm ships v15 which cannot
-# pg_dump a v16 server). PGDG repo provides postgresql-client-16.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl gnupg \
-    && install -d /usr/share/postgresql-common/pgdg \
-    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends \
-        ffmpeg \
-        postgresql-client-16 \
+    ca-certificates curl ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # Create a non-privileged user and group
@@ -66,16 +55,13 @@ WORKDIR /app
 
 # Copy binary from builder
 COPY --from=builder /app/bin/reminisce /usr/local/bin/reminisce
-COPY --from=builder /app/bin/disaster_recovery /usr/local/bin/disaster_recovery
-COPY --from=builder /app/bin/p2p_restore /usr/local/bin/p2p_restore
 
 # Pre-create runtime/volume mountpoints and set ownership so fresh named volumes
 # inherit reminisce:reminisce (uid/gid 10001) instead of root:root.
-RUN mkdir -p /app/data/p2p /app/uploaded_images /app/uploaded_videos /app/logs && \
+RUN mkdir -p /app/uploaded_images /app/uploaded_videos /app/logs && \
     chown -R reminisce:reminisce /app
 
 EXPOSE 8080
-EXPOSE 5050/udp
 
 # Switch to the non-privileged user
 USER reminisce:reminisce

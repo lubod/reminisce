@@ -56,7 +56,7 @@ The project uses BuildKit cache mounts and `cargo-chef` to make builds extremely
 
 ### Step 3: Start Development Infrastructure
 ```bash
-# Start core services (databases, AI, P2P storage, nginx)
+# Start core services (databases, AI, nginx)
 ./dev start
 ```
 
@@ -88,7 +88,7 @@ The `./dev` script is your primary tool for development:
 ### Infrastructure Management
 | Command | Description |
 |---------|-------------|
-| `./dev up`, `start` | Start core infra (DBs, AI, Nginx, 2 Shard nodes) |
+| `./dev up`, `start` | Start core infra (DBs, AI, Nginx) |
 | `./dev down`, `stop`| Stop all containers and cleanup projects |
 | `./dev recreate`    | Force stop and recreate infra containers |
 | `./dev ps`          | Show status of all running containers |

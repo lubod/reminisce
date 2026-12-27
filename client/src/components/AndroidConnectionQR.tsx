@@ -5,7 +5,6 @@ import axios from "../api/axiosConfig";
 import { logger } from "../utils/logger";
 
 interface ConnectionInfo {
-    node_id: string;
     local_ip?: string;
     tailscale_url?: string;
 }
@@ -25,7 +24,7 @@ export const AndroidConnectionQR = () => {
         setIsLoading(true);
         setError(null);
         try {
-            const response = await axios.get('/p2p/connection');
+            const response = await axios.get('/connection-info');
             setConnectionInfo(response.data);
         } catch (err) {
             logger.error('Failed to fetch connection info:', err);
@@ -65,7 +64,6 @@ export const AndroidConnectionQR = () => {
     }
 
     const qrData = connectionInfo ? JSON.stringify({
-        node_id: connectionInfo.node_id,
         server_urls: urlEntries.map(e => e.url),
     }) : '';
 
@@ -149,12 +147,6 @@ export const AndroidConnectionQR = () => {
 
                         <div className="space-y-3">
                             <h4 className="text-xs font-bold text-gray-500 uppercase tracking-widest">Connection Details</h4>
-                            <div>
-                                <div className="text-xs text-gray-500 mb-1">Node ID</div>
-                                <code className="block text-gray-300 font-mono text-[11px] bg-gray-900/60 px-3 py-2 rounded-lg border border-gray-700 break-all">
-                                    {connectionInfo.node_id}
-                                </code>
-                            </div>
                             {urlEntries.map(({ label, url }) => (
                                 <div key={label}>
                                     <div className="text-xs text-gray-500 mb-1">{label}</div>

@@ -1,23 +1,24 @@
--- Migration 011: Scale indexes, BIGINT encrypted/file sizes, audit attempt tracking, and refresh tokens.
+-- Migration 011: Scale indexes, BIGINT file size, and refresh tokens.
+-- Legacy P2P column/table statements are guarded with IF EXISTS for fresh databases.
 
--- Promote file_size_bytes and p2p_encrypted_size to BIGINT to support >2 GiB media
--- without truncation or overflow.
 ALTER TABLE images
-    ALTER COLUMN file_size_bytes TYPE BIGINT,
-    ALTER COLUMN p2p_encrypted_size TYPE BIGINT;
+    ALTER COLUMN file_size_bytes TYPE BIGINT;
 
-ALTER TABLE videos
-    ALTER COLUMN p2p_encrypted_size TYPE BIGINT;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'images' AND column_name = 'p2p_encrypted_size') THEN
+        ALTER TABLE images ALTER COLUMN p2p_encrypted_size TYPE BIGINT;
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'videos' AND column_name = 'p2p_encrypted_size') THEN
+        ALTER TABLE videos ALTER COLUMN p2p_encrypted_size TYPE BIGINT;
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'p2p_shards') THEN
+        ALTER TABLE p2p_shards ADD COLUMN IF NOT EXISTS last_audit_attempt_at TIMESTAMPTZ;
+        CREATE INDEX IF NOT EXISTS idx_p2p_shards_audit_order
+            ON p2p_shards ((COALESCE(last_audit_attempt_at, last_checked_at)) ASC NULLS FIRST, id ASC);
+    END IF;
+END $$;
 
--- Track the last audit attempt per shard row so unreachable/unrepairable shards
--- rotate fairly instead of starving the audit queue.
-ALTER TABLE p2p_shards
-    ADD COLUMN IF NOT EXISTS last_audit_attempt_at TIMESTAMPTZ;
-
-CREATE INDEX IF NOT EXISTS idx_p2p_shards_audit_order
-    ON p2p_shards ((COALESCE(last_audit_attempt_at, last_checked_at)) ASC NULLS FIRST, id ASC);
-
--- Scale indexes for person face lookups and video full-text search.
 CREATE INDEX IF NOT EXISTS idx_faces_user_person
     ON faces(user_id, person_id);
 

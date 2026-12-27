@@ -74,7 +74,7 @@ object LogCollector {
 
     /**
      * Starts a background thread that reads from logcat.
-     * This allows us to capture Rust logs (NP2P tag) and system errors.
+     * This allows us to capture Rust logs and system errors.
      */
     @Synchronized
     fun startLogcatReader() {
@@ -83,9 +83,9 @@ object LogCollector {
 
         thread(start = true, isDaemon = true, name = "LogcatReader") {
             try {
-                // Filter for our tags or NP2P Rust logs
+                // Filter for app log tags
                 // We exclude standard noisy system tags
-                val process = Runtime.getRuntime().exec("logcat -v time NP2P:V AuthHelper:V LoginActivity:V MainActivity:V BackupWorker:V *:S")
+                val process = Runtime.getRuntime().exec("logcat -v time AuthHelper:V LoginActivity:V MainActivity:V BackupWorker:V *:S")
                 val reader = BufferedReader(InputStreamReader(process.inputStream))
                 
                 var line: String?

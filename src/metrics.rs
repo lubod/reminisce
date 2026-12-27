@@ -3,9 +3,9 @@
 // This module defines Prometheus metrics for tracking application-specific
 // events and behaviors beyond standard HTTP metrics.
 use prometheus::{
-    IntCounter, IntCounterVec, IntGauge, IntGaugeVec, Gauge, GaugeVec, Histogram,
-    HistogramOpts, Opts, register_gauge, register_gauge_vec, register_int_counter,
-    register_int_counter_vec, register_int_gauge, register_int_gauge_vec, register_histogram,
+    IntCounter, IntGauge, Gauge, Histogram,
+    HistogramOpts, register_gauge, register_int_counter,
+    register_int_gauge, register_histogram,
 };
 use std::sync::LazyLock as Lazy;
 
@@ -138,152 +138,6 @@ pub static APPLICATION_ERRORS_TOTAL: Lazy<IntCounter> = Lazy::new(|| {
         "application_errors_total",
         "Total number of application errors"
     ).expect("Failed to register application_errors_total metric")
-});
-
-// ============================================================================
-// Backup Metrics
-// ============================================================================
-
-/// Total number of backup attempts
-pub static BACKUP_ATTEMPTS_TOTAL: Lazy<IntCounter> = Lazy::new(|| {
-    register_int_counter!(
-        "backup_attempts_total",
-        "Total number of backup cycle attempts"
-    ).expect("Failed to register backup_attempts_total metric")
-});
-
-/// Total number of successful backups
-pub static BACKUP_SUCCESS_TOTAL: Lazy<IntCounter> = Lazy::new(|| {
-    register_int_counter!(
-        "backup_success_total",
-        "Total number of successful backup transfers"
-    ).expect("Failed to register backup_success_total metric")
-});
-
-/// Total number of failed backups
-pub static BACKUP_FAILURES_TOTAL: Lazy<IntCounter> = Lazy::new(|| {
-    register_int_counter!(
-        "backup_failures_total",
-        "Total number of failed backup transfers"
-    ).expect("Failed to register backup_failures_total metric")
-});
-
-/// Backup size in bytes
-pub static BACKUP_SIZE_BYTES: Lazy<Histogram> = Lazy::new(|| {
-    register_histogram!(
-        HistogramOpts::new(
-            "backup_size_bytes",
-            "Size of encrypted backups in bytes"
-        )
-        .buckets(vec![
-            1_000_000.0,      // 1 MB
-            5_000_000.0,      // 5 MB
-            10_000_000.0,     // 10 MB
-            50_000_000.0,     // 50 MB
-            100_000_000.0,    // 100 MB
-            500_000_000.0,    // 500 MB
-        ])
-    ).expect("Failed to register backup_size_bytes metric")
-});
-
-/// Backup duration in seconds
-pub static BACKUP_DURATION_SECONDS: Lazy<Histogram> = Lazy::new(|| {
-    register_histogram!(
-        HistogramOpts::new(
-            "backup_duration_seconds",
-            "Duration of backup cycle in seconds"
-        )
-        .buckets(vec![1.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0])
-    ).expect("Failed to register backup_duration_seconds metric")
-});
-
-/// Number of peers currently available for backup
-pub static BACKUP_PEERS_AVAILABLE: Lazy<IntGauge> = Lazy::new(|| {
-    register_int_gauge!(
-        "backup_peers_available",
-        "Number of peers currently available for backup storage"
-    ).expect("Failed to register backup_peers_available metric")
-});
-
-/// Number of backups deduplicated (hash match)
-pub static BACKUP_DEDUPLICATED_TOTAL: Lazy<IntCounter> = Lazy::new(|| {
-    register_int_counter!(
-        "backup_deduplicated_total",
-        "Total number of backups deduplicated via hash matching"
-    ).expect("Failed to register backup_deduplicated_total metric")
-});
-
-/// Number of backup rate limit hits
-pub static BACKUP_RATE_LIMITED_TOTAL: Lazy<IntCounter> = Lazy::new(|| {
-    register_int_counter!(
-        "backup_rate_limited_total",
-        "Total number of times backup was rate limited"
-    ).expect("Failed to register backup_rate_limited_total metric")
-});
-
-// ============================================================================
-// Database Backup (P2P snapshot) Metrics
-// ============================================================================
-
-/// Total successful database snapshots uploaded to P2P
-pub static DB_BACKUP_SUCCESS_TOTAL: Lazy<IntCounter> = Lazy::new(|| {
-    register_int_counter!(
-        "db_backup_success_total",
-        "Total number of successful database snapshots replicated to P2P"
-    ).expect("Failed to register db_backup_success_total metric")
-});
-
-/// Total failed database snapshot attempts
-pub static DB_BACKUP_FAILURES_TOTAL: Lazy<IntCounter> = Lazy::new(|| {
-    register_int_counter!(
-        "db_backup_failures_total",
-        "Total number of failed database snapshot attempts"
-    ).expect("Failed to register db_backup_failures_total metric")
-});
-
-/// Database snapshot (plaintext dump) size in bytes
-pub static DB_BACKUP_SIZE_BYTES: Lazy<Histogram> = Lazy::new(|| {
-    register_histogram!(
-        HistogramOpts::new(
-            "db_backup_size_bytes",
-            "Size of database snapshot dumps in bytes"
-        )
-        .buckets(vec![
-            1_000_000.0,      // 1 MB
-            10_000_000.0,     // 10 MB
-            50_000_000.0,     // 50 MB
-            100_000_000.0,    // 100 MB
-            500_000_000.0,    // 500 MB
-            1_000_000_000.0,  // 1 GB
-        ])
-    ).expect("Failed to register db_backup_size_bytes metric")
-});
-
-/// Database snapshot duration in seconds
-pub static DB_BACKUP_DURATION_SECONDS: Lazy<Histogram> = Lazy::new(|| {
-    register_histogram!(
-        HistogramOpts::new(
-            "db_backup_duration_seconds",
-            "Duration of database snapshot backup cycle in seconds"
-        )
-        .buckets(vec![1.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0])
-    ).expect("Failed to register db_backup_duration_seconds metric")
-});
-
-/// Current number of database snapshots kept in the P2P manifest
-pub static DB_BACKUP_SNAPSHOTS_KEPT: Lazy<IntGauge> = Lazy::new(|| {
-    register_int_gauge!(
-        "db_backup_snapshots_kept",
-        "Current number of database snapshots retained in the P2P manifest"
-    ).expect("Failed to register db_backup_snapshots_kept metric")
-});
-
-/// Total database snapshots pruned by the retention policy
-pub static DB_BACKUP_PRUNED_TOTAL: Lazy<IntCounter> = Lazy::new(|| {
-    register_int_counter!(
-        "db_backup_pruned_total",
-        "Total number of old database snapshots pruned by retention policy"
-    ).expect("Failed to register db_backup_pruned_total metric")
 });
 
 // ============================================================================
@@ -598,115 +452,6 @@ pub static DUPLICATE_CHECKED_IMAGES: Lazy<IntGauge> = Lazy::new(|| {
 });
 
 // ============================================================================
-// P2P Shard Audit Metrics
-// ============================================================================
-
-pub static P2P_SHARDS_AUDITED_TOTAL: Lazy<IntCounter> = Lazy::new(|| {
-    register_int_counter!(
-        "p2p_shards_audited_total",
-        "Total P2P shards verified for integrity"
-    ).expect("Failed to register p2p_shards_audited_total metric")
-});
-
-pub static P2P_SHARDS_REPAIRED_TOTAL: Lazy<IntCounter> = Lazy::new(|| {
-    register_int_counter!(
-        "p2p_shards_repaired_total",
-        "Total P2P shards successfully repaired"
-    ).expect("Failed to register p2p_shards_repaired_total metric")
-});
-
-pub static P2P_SHARDS_REPAIR_FAILED_TOTAL: Lazy<IntCounter> = Lazy::new(|| {
-    register_int_counter!(
-        "p2p_shards_repair_failed_total",
-        "Total P2P shard repairs that failed"
-    ).expect("Failed to register p2p_shards_repair_failed_total metric")
-});
-
-pub static P2P_ORPHANED_SHARDS_CLEANED_TOTAL: Lazy<IntCounter> = Lazy::new(|| {
-    register_int_counter!(
-        "p2p_orphaned_shards_cleaned_total",
-        "Orphaned P2P shard rows purged for deleted files"
-    ).expect("Failed to register p2p_orphaned_shards_cleaned_total metric")
-});
-
-// ============================================================================
-// Per-Peer Storage Node Health Metrics
-// ============================================================================
-
-/// Available bytes on each storage node, echoed back in store responses.
-/// Surfaced per node_id so the GUI can show disk pressure on peers (Raspberry Pi)
-/// WITHOUT running node_exporter on them.
-pub static P2P_PEER_AVAILABLE_SPACE_BYTES: Lazy<GaugeVec> = Lazy::new(|| {
-    register_gauge_vec!(
-        Opts::new(
-            "p2p_peer_available_space_bytes",
-            "Remaining bytes on a storage node, reported by the node in store responses"
-        ),
-        &["node_id"]
-    ).expect("Failed to register p2p_peer_available_space_bytes metric")
-});
-
-/// 1 if the last shard write to this peer succeeded, 0 if it failed.
-/// A peer that is present in the mesh but stuck at 0 is "present but failing writes".
-pub static P2P_PEER_WRITE_LAST_STATUS: Lazy<IntGaugeVec> = Lazy::new(|| {
-    register_int_gauge_vec!(
-        Opts::new(
-            "p2p_peer_write_last_status",
-            "1 if the most recent shard write to this peer succeeded, else 0"
-        ),
-        &["node_id"]
-    ).expect("Failed to register p2p_peer_write_last_status metric")
-});
-
-/// Total successful shard writes per peer.
-pub static P2P_PEER_WRITE_SUCCESS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
-    register_int_counter_vec!(
-        Opts::new(
-            "p2p_peer_write_success_total",
-            "Total successful shard writes per storage node"
-        ),
-        &["node_id"]
-    ).expect("Failed to register p2p_peer_write_success_total metric")
-});
-
-/// Total failed shard writes per peer (includes disk-full rejections).
-pub static P2P_PEER_WRITE_FAILURES_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
-    register_int_counter_vec!(
-        Opts::new(
-            "p2p_peer_write_failures_total",
-            "Total failed shard writes per storage node (e.g. disk full)"
-        ),
-        &["node_id"]
-    ).expect("Failed to register p2p_peer_write_failures_total metric")
-});
-
-/// Record the outcome of a single shard-write attempt to a given peer.
-///
-/// Centralises the per-peer monitoring bookkeeping shared by every code path that
-/// stores shards (replication, rebalance, audit). `available_space_bytes` is the
-/// node's reported remaining space when known (store responses echo it back);
-/// pass `None` when it is not available so only the last-write status is updated.
-pub fn record_peer_write(node_id: &str, success: bool, available_space_bytes: Option<u64>) {
-    P2P_PEER_WRITE_LAST_STATUS
-        .with_label_values(&[node_id])
-        .set(if success { 1 } else { 0 });
-    if let Some(space) = available_space_bytes {
-        P2P_PEER_AVAILABLE_SPACE_BYTES
-            .with_label_values(&[node_id])
-            .set(space as f64);
-    }
-    if success {
-        P2P_PEER_WRITE_SUCCESS_TOTAL
-            .with_label_values(&[node_id])
-            .inc();
-    } else {
-        P2P_PEER_WRITE_FAILURES_TOTAL
-            .with_label_values(&[node_id])
-            .inc();
-    }
-}
-
-// ============================================================================
 // Startup Registration
 // ============================================================================
 
@@ -722,20 +467,6 @@ pub fn init_metrics() {
     Lazy::force(&FILE_UPLOADS_TOTAL);
     Lazy::force(&BYTES_UPLOADED_TOTAL);
     Lazy::force(&APPLICATION_ERRORS_TOTAL);
-    Lazy::force(&BACKUP_ATTEMPTS_TOTAL);
-    Lazy::force(&BACKUP_SUCCESS_TOTAL);
-    Lazy::force(&BACKUP_FAILURES_TOTAL);
-    Lazy::force(&BACKUP_SIZE_BYTES);
-    Lazy::force(&BACKUP_DURATION_SECONDS);
-    Lazy::force(&BACKUP_PEERS_AVAILABLE);
-    Lazy::force(&BACKUP_DEDUPLICATED_TOTAL);
-    Lazy::force(&BACKUP_RATE_LIMITED_TOTAL);
-    Lazy::force(&DB_BACKUP_SUCCESS_TOTAL);
-    Lazy::force(&DB_BACKUP_FAILURES_TOTAL);
-    Lazy::force(&DB_BACKUP_SIZE_BYTES);
-    Lazy::force(&DB_BACKUP_DURATION_SECONDS);
-    Lazy::force(&DB_BACKUP_SNAPSHOTS_KEPT);
-    Lazy::force(&DB_BACKUP_PRUNED_TOTAL);
     Lazy::force(&VERIFICATION_DURATION);
     Lazy::force(&VERIFICATION_SUCCESS_TOTAL);
     Lazy::force(&VERIFICATION_FAILURES_TOTAL);
@@ -765,14 +496,6 @@ pub fn init_metrics() {
     Lazy::force(&ORIENTATION_PROCESSING_DELAY);
     Lazy::force(&DUPLICATE_PAIRS_TOTAL);
     Lazy::force(&DUPLICATE_CHECKED_IMAGES);
-    Lazy::force(&P2P_SHARDS_AUDITED_TOTAL);
-    Lazy::force(&P2P_SHARDS_REPAIRED_TOTAL);
-    Lazy::force(&P2P_SHARDS_REPAIR_FAILED_TOTAL);
-    Lazy::force(&P2P_ORPHANED_SHARDS_CLEANED_TOTAL);
-    Lazy::force(&P2P_PEER_AVAILABLE_SPACE_BYTES);
-    Lazy::force(&P2P_PEER_WRITE_LAST_STATUS);
-    Lazy::force(&P2P_PEER_WRITE_SUCCESS_TOTAL);
-    Lazy::force(&P2P_PEER_WRITE_FAILURES_TOTAL);
     Lazy::force(&DB_POOL_SIZE);
     Lazy::force(&DB_POOL_AVAILABLE);
     Lazy::force(&DB_POOL_ACTIVE);
@@ -805,14 +528,6 @@ mod tests {
             FILE_UPLOADS_TOTAL.inc();
             BYTES_UPLOADED_TOTAL.inc_by(i as u64);
             APPLICATION_ERRORS_TOTAL.inc();
-            BACKUP_ATTEMPTS_TOTAL.inc();
-            BACKUP_SUCCESS_TOTAL.inc();
-            BACKUP_FAILURES_TOTAL.inc();
-            BACKUP_DEDUPLICATED_TOTAL.inc();
-            BACKUP_RATE_LIMITED_TOTAL.inc();
-            DB_BACKUP_SUCCESS_TOTAL.inc();
-            DB_BACKUP_FAILURES_TOTAL.inc();
-            DB_BACKUP_PRUNED_TOTAL.inc();
             VERIFICATION_SUCCESS_TOTAL.inc();
             VERIFICATION_FAILURES_TOTAL.inc();
             AI_DESCRIPTION_SUCCESS_TOTAL.inc();
@@ -826,22 +541,12 @@ mod tests {
             THUMBNAIL_FAILURES_TOTAL.inc();
             ORIENTATION_SUCCESS_TOTAL.inc();
             ORIENTATION_FAILURES_TOTAL.inc();
-            P2P_SHARDS_AUDITED_TOTAL.inc();
-            P2P_SHARDS_REPAIRED_TOTAL.inc();
-            P2P_SHARDS_REPAIR_FAILED_TOTAL.inc();
-            P2P_ORPHANED_SHARDS_CLEANED_TOTAL.inc();
-            P2P_PEER_WRITE_SUCCESS_TOTAL.with_label_values(&["node-a"]).inc();
-            P2P_PEER_WRITE_FAILURES_TOTAL.with_label_values(&["node-a"]).inc();
-            P2P_PEER_WRITE_LAST_STATUS.with_label_values(&["node-a"]).set(1);
-            P2P_PEER_AVAILABLE_SPACE_BYTES.with_label_values(&["node-a"]).set(1024.0 * i as f64);
 
             DB_POOL_SIZE.set(i);
             DB_POOL_AVAILABLE.set(i);
             DB_POOL_ACTIVE.set(i);
             DB_POOL_MAX_SIZE.set(i);
             DB_POOL_UTILIZATION.set(i);
-            BACKUP_PEERS_AVAILABLE.set(i);
-            DB_BACKUP_SNAPSHOTS_KEPT.set(i);
             TOTAL_IMAGES.set(i);
             THUMBNAIL_COUNT.set(i);
             THUMBNAIL_COVERAGE.set(0.5);
@@ -852,10 +557,6 @@ mod tests {
             DUPLICATE_CHECKED_IMAGES.set(i);
 
             DB_QUERY_DURATION.observe(0.01 * i as f64);
-            BACKUP_SIZE_BYTES.observe(1024.0 * i as f64);
-            BACKUP_DURATION_SECONDS.observe(2.0);
-            DB_BACKUP_SIZE_BYTES.observe(2048.0);
-            DB_BACKUP_DURATION_SECONDS.observe(3.0);
             VERIFICATION_DURATION.observe(1.0);
             AI_DESCRIPTION_DURATION.observe(0.2);
             EMBEDDING_DURATION.observe(0.3);
@@ -871,62 +572,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn record_peer_write_success_and_failure() {
-        init_metrics();
-
-        let big_space: f64 = 10.0 * 1024.0 * 1024.0 * 1024.0;
-        record_peer_write("peer-test-a", true, Some(big_space as u64));
-        assert_eq!(
-            P2P_PEER_WRITE_LAST_STATUS.with_label_values(&["peer-test-a"]).get(),
-            1,
-            "success should leave last-write status at 1"
-        );
-        assert_eq!(
-            P2P_PEER_WRITE_SUCCESS_TOTAL.with_label_values(&["peer-test-a"]).get(),
-            1,
-            "success should increment the success counter once"
-        );
-        assert_eq!(
-            P2P_PEER_WRITE_FAILURES_TOTAL.with_label_values(&["peer-test-a"]).get(),
-            0,
-            "success must not bump the failure counter"
-        );
-        assert_eq!(
-            P2P_PEER_AVAILABLE_SPACE_BYTES.with_label_values(&["peer-test-a"]).get(),
-            big_space,
-            "reported space should be recorded"
-        );
-
-        // Simulate a disk-full rejection chained right after a healthy write.
-        let tiny_space: u64 = 32 * 1024;
-        record_peer_write("peer-test-a", false, Some(tiny_space));
-        assert_eq!(
-            P2P_PEER_WRITE_LAST_STATUS.with_label_values(&["peer-test-a"]).get(),
-            0,
-            "failure should flip last-write status to 0"
-        );
-        assert_eq!(
-            P2P_PEER_WRITE_FAILURES_TOTAL.with_label_values(&["peer-test-a"]).get(),
-            1,
-            "failure should increment the failure counter once"
-        );
-        assert_eq!(
-            P2P_PEER_AVAILABLE_SPACE_BYTES.with_label_values(&["peer-test-a"]).get(),
-            tiny_space as f64,
-            "the failing node's reported (near-zero) space should reflect disk pressure"
-        );
-
-        // No space reported: status/counters still update, space stays as last-known.
-        record_peer_write("peer-test-b", false, None);
-        assert_eq!(
-            P2P_PEER_WRITE_LAST_STATUS.with_label_values(&["peer-test-b"]).get(),
-            0
-        );
-        assert_eq!(
-            P2P_PEER_WRITE_FAILURES_TOTAL.with_label_values(&["peer-test-b"]).get(),
-            1
-        );
-    }
 }
-

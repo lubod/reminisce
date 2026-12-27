@@ -36,13 +36,3 @@ services:
       dockerfile: ai/Dockerfile
     image: lubod/reminisce-ai-server:latest
     container_name: reminisce-ai-server-build
-
-  p2p-node:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.p2p
-      target: storage
-      args:
-        CARGO_BUILD_JOBS: ${CARGO_BUILD_JOBS:-24}
-    image: lubod/reminisce-p2p:latest
-    container_name: reminisce-p2p-build

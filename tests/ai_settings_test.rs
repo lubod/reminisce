@@ -55,7 +55,6 @@ async fn test_get_ai_settings_admin() {
     assert!(body["embedding_parallel_count"].is_number());
     assert!(body["enable_face_detection"].is_boolean());
     assert!(body["face_detection_parallel_count"].is_number());
-    assert!(body["enable_media_backup"].is_boolean());
 }
 
 #[actix_web::test]
@@ -95,7 +94,6 @@ async fn test_get_ai_settings_creates_defaults() {
     assert_eq!(body["embedding_parallel_count"], 10);
     assert_eq!(body["enable_face_detection"], true);
     assert_eq!(body["face_detection_parallel_count"], 10);
-    assert_eq!(body["enable_media_backup"], false);
 
     // Verify row was created in DB
     let count: i64 = client
@@ -289,9 +287,9 @@ async fn test_update_ai_settings_partial_update() {
 
     // Ensure settings exist with known values
     client.execute(
-        "INSERT INTO ai_settings (user_id, enable_media_backup, enable_face_detection)
+        "INSERT INTO ai_settings (user_id, enable_embeddings, enable_face_detection)
          VALUES ($1, false, true)
-         ON CONFLICT (user_id) DO UPDATE SET enable_media_backup = false, enable_face_detection = true",
+         ON CONFLICT (user_id) DO UPDATE SET enable_embeddings = false, enable_face_detection = true",
         &[&user_uuid],
     ).await.unwrap();
 
@@ -307,16 +305,16 @@ async fn test_update_ai_settings_partial_update() {
     .await;
 
     let token = make_user_token(ADMIN_UUID, "admin");
-    // Only update enable_media_backup — face_detection should remain unchanged
+    // Only update enable_embeddings — face_detection should remain unchanged
     let req = test::TestRequest::put()
         .uri("/ai-settings")
         .insert_header(("Authorization", format!("Bearer {}", token)))
-        .set_json(serde_json::json!({"enable_media_backup": true}))
+        .set_json(serde_json::json!({"enable_embeddings": true}))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), http::StatusCode::OK);
 
     let body: serde_json::Value = test::read_body_json(resp).await;
-    assert_eq!(body["enable_media_backup"], true);
+    assert_eq!(body["enable_embeddings"], true);
     assert_eq!(body["enable_face_detection"], true); // unchanged
 }

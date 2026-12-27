@@ -12,17 +12,17 @@
 ┌──────────────────────────────────────────────────────────────────────────────────┐
 │                         BACKEND CORE (`reminisce` - Rust)                        │
 │  Actix-web HTTP REST API   •   OpenAPI / Swagger   •   Multi-Tenancy Claims      │
-│  7 Background Tokio Workers (AI, Replication, Audit, Rebalance, Dupes, Verify, DB Backup)  │
-└──────────────┬─────────────────────────┬─────────────────────────┬───────────────┘
-               │                         │                         │
-               ▼                         ▼                         ▼
-┌──────────────────────────┐ ┌──────────────────────┐ ┌──────────────────────────┐
-│  DATABASE & METADATA     │ │  AI INFERENCE ENGINE │ │   P2P STORAGE MESH       │
-│  PostgreSQL 16           │ │  Python (Flask+gRPC) │ │   `np2p` Nodes (Raspberry│
-│  ├── pgvector (Embeddings│ │  ├── SigLIP2 (Vector)│ │    Pi / Dedicated Disks) │
-│  └── PostGIS (Geocoding) │ │  ├── SmolVLM (Desc)  │ │   ├── 3/5 Reed-Solomon   │
-│                          │ │  └── InsightFace     │ │   └── ChaCha20-Poly1305  │
-└──────────────────────────┘ └──────────────────────┘ └──────────────────────────┘
+│  3 Background Tokio Workers (AI, Verification, Duplicates)                       │
+└──────────────┬─────────────────────────────────────────┬─────────────────────────┘
+               │                                         │
+               ▼                                         ▼
+┌──────────────────────────┐             ┌─────────────────────────────────────────┐
+│  DATABASE & METADATA     │             │  AI INFERENCE ENGINE                    │
+│  PostgreSQL 16           │             │  Python (Flask+gRPC)                    │
+│  ├── pgvector (Embeddings│             │  ├── SigLIP2 (Vector Embeddings)        │
+│  └── PostGIS (Geocoding) │             │  ├── SmolVLM / Qwen (Descriptions)      │
+│                          │             │  └── InsightFace (Face Recognition)     │
+└──────────────────────────┘             └─────────────────────────────────────────┘
 ```
 
 ## Crates & Services
@@ -30,7 +30,6 @@
 | Crate / Service | Path | Responsibility |
 |-----------------|------|----------------|
 | `reminisce` | `/` | REST API, background worker orchestration, multi-tenancy, dynamic query building |
-| `np2p` | `np2p/` | P2P storage engine: QUIC transport, ChaCha20-Poly1305 encryption, 3/5 Reed-Solomon erasure coding, LAN UDP broadcast and Tailscale unicast discovery |
 | `ai-service` | `ai/` | Python sidecar serving gRPC `:50051` for all inference (SigLIP2 embeddings, SmolVLM/Qwen captions, InsightFace detection, quality scoring, image enhancement) over shared models; HTTP `:8081` kept only for `/health` |
 
 ---
@@ -41,7 +40,6 @@ Co-located architecture and invariant guides are maintained alongside code modul
 
 - **Backend Core**: [src/README.md](../src/README.md) • [src/services/README.md](../src/services/README.md)
 - **Client Application**: [client/README.md](../client/README.md) • [client/src/README.md](../client/src/README.md) • [client/src/stores/README.md](../client/src/stores/README.md) • [client/src/api/README.md](../client/src/api/README.md) • [client/src/components/README.md](../client/src/components/README.md)
-- **P2P & Storage Crate**: [np2p/README.md](../np2p/README.md) • [np2p/src/network/README.md](../np2p/src/network/README.md) • [np2p/src/storage/README.md](../np2p/src/storage/README.md)
 - **AI Inference Service**: [ai/README.md](../ai/README.md)
 
 ---
@@ -55,7 +53,7 @@ Co-located architecture and invariant guides are maintained alongside code modul
    - `WorkerDbPool`: Separate connection pool (capped at 10) for background workers to prevent database connection starvation during bulk indexing.
    - `GeotaggingDbPool`: Separate connection pool for PostGIS location resolution.
 3. **Automated Schema Migrations**: Runs idempotent database migrations on startup.
-4. **Worker Spawning**: Spawns 7 Tokio tasks sharing a `tokio_util::sync::CancellationToken` for graceful shutdown on SIGINT/SIGTERM.
+4. **Worker Spawning**: Spawns 3 Tokio tasks sharing a `tokio_util::sync::CancellationToken` for graceful shutdown on SIGINT/SIGTERM.
 
 ### Multi-Tenancy & Authentication
 - **Declarative Auth (`Claims`)**: REST endpoints declare `claims: Claims` in their function signature. `Claims` implements `actix_web::FromRequest` to automatically validate `Authorization: Bearer <token>` headers.
@@ -74,38 +72,12 @@ Workers run an adaptive loop with exponential backoff (`run_worker_loop`):
 |--------|------|---------------------------|
 | **AI Worker** | `ai_worker.rs` | Fetches unindexed media (images + video keyframes), resizes via CPU thread pool (`web::block`), calls the AI service over gRPC (`:50051`), and saves SigLIP2 embeddings, SmolVLM descriptions, InsightFace clusters, and — for images with no EXIF — a BEiT orientation-classifier result stored into `images.orientation` / `images.orientation_detected_at`. |
 | **Orientation Check UI** | `client/src/components/OrientationCheck.tsx` | Lists no-EXIF photos (`/api/image_thumbnails?no_exif=true`) in a review grid + lightbox so users can manually check AI-detected orientation. |
-| **Verification Worker** | `verification_worker.rs` | Computes BLAKE3 checksums of local files on disk; flags `verification_status` to trigger restoration if files are corrupted or missing. |
-| **Replication Worker** | `media_replication_worker.rs` | Uses Rendezvous Hashing to select top 5 storage nodes for unsynced files, encrypts payload (ChaCha20-Poly1305), encodes into 3/5 Reed-Solomon shards, and streams to nodes over QUIC. |
-| **Audit Worker** | `p2p_audit_worker.rs` | Verifies shard health across storage nodes; if available shards drop below 5 (but $\ge 3$), downloads surviving shards, reconstructs the missing shards, and pushes them to new storage nodes. |
-| **Shard Rebalance Worker** | `shard_rebalance_worker.rs` | Re-evaluates Rendezvous hash rankings when nodes join or leave the mesh and migrates shards to optimal nodes. |
+| **Verification Worker** | `verification_worker.rs` | Computes BLAKE3 checksums of local files on disk; updates `verification_status` to flag corrupted or missing files. |
 | **Duplicates Worker** | `duplicate_worker.rs` | Computes cosine distance matrices on image embeddings via `pgvector` (`1 - (embedding <=> target)`) to group near-duplicate photo candidate pairs. |
-| **DB Backup Worker** | `db_backup_worker.rs` | On a fixed interval (default 24h) runs `pg_dump -Fc`, encrypts + erasure-codes the dump into 3/5 shards, and pushes them to P2P nodes. Keeps the last N snapshots in a `db_backups` manifest and prunes older ones (deletes remote shards via `DeleteShardRequest`). |
 
 ---
 
-## 2. P2P Storage Mesh & Networking (`np2p`)
-
-### Shard Encryption & Storage Pipeline
-
-```
-Raw Media Stream ──▶ ChaCha20-Poly1305 Encrypt ──▶ Reed-Solomon (3 Data + 2 Parity) ──▶ Shard Disk Layout
-```
-
-1. **ChaCha20-Poly1305 Encryption (`encryption.rs`)**:
-   - **Deterministic Nonce Invariant**: Nonces are derived deterministically using $\text{BLAKE3}(\text{key} \parallel \text{context} \parallel \text{content\_hash})[0..12]$.
-   - Re-encrypting the same file produces byte-for-byte identical ciphertexts, enabling independent audit workers to reconstruct missing shards without state desynchronization.
-2. **3/5 Reed-Solomon Erasure Coding (`erasure.rs`)**:
-   - Encrypted data is split into **3 Data Shards** ($k=3$) and **2 Parity Shards** ($m=2$).
-   - Any **3 of 5 shards** are mathematically sufficient to recover the original file. Up to 2 storage nodes can fail simultaneously without data loss.
-3. **Disk Engine & Safety Guards (`disk.rs`)**:
-   - Content-addressed disk layout: `<storage_root>/shards/<hash[0..2]>/<hash[2..]>`.
-   - Streaming uploads append to `.tmp` files and verify the complete BLAKE3 hash before atomic rename.
-   - **100 MB Free Space Guard**: Storage nodes verify `statvfs` space before accepting new shards, rejecting uploads if available space falls below 100 MB.
-
-### Peer Discovery & Routing
-- **LAN Discovery (`discovery.rs`)**: Storage nodes broadcast Ed25519-signed UDP packets on port 5066 every 10s. Peers maintain local registry entries with an hourly staleness sweep.
-- **Tailscale Unicast Write-In (`discovery.rs`)**: Over Tailscale (`100.64.0.0/10`), storage nodes pass `--announce-addr <home-tailscale-ip>:5066` to send signed unicast discovery packets carrying their local `advertise_ip`, allowing direct QUIC connections with no VPS coordinator.
-- **Rendezvous Hashing (HRW)**: Determines shard placement by ranking active nodes using $\text{BLAKE3}(\text{NodeID}_i \parallel \text{FileHash})$.
+> **Note:** Distributed encrypted P2P backup (`np2p` / `np2pd`) was extracted into a standalone project (`np2p-backup`).
 
 ---
 

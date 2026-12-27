@@ -136,7 +136,6 @@ print_success ".env file created"
 print_info "Creating storage directories..."
 mkdir -p "./uploaded_images"
 mkdir -p "./uploaded_videos"
-mkdir -p "./backups"
 mkdir -p "./iroh_data"
 mkdir -p "./data"
 print_success "Storage directories created at $REMINISCE_DIR"
@@ -210,9 +209,6 @@ geotagging_database_url: "postgres://postgres:postgres@geotagging-db:5432/geotag
 # Secret key for API authentication (auto-generated random 64-hex)
 api_secret_key: "$RANDOM_SECRET"
 
-# Deterministic P2P identity (Argon2id) — recover full RPi backup using only api_secret_key
-p2p_deterministic_identity: true
-p2p_identity_kdf: "argon2id"
 
 # Directory for storing uploaded images
 images_dir: "uploaded_images"
@@ -361,7 +357,6 @@ echo "  ✓ Reverse geocoding with PostGIS"
 echo "  ✓ Multi-user support with authentication"
 echo "  ✓ Image starring/favorites and labeling"
 echo "  ✓ GPU acceleration for AI services (auto-detected)"
-echo "  ✓ P2P backup with encryption and erasure coding"
 echo ""
 echo "Note: All traffic flows through nginx. Reminisce is not directly accessible."
 echo ""
@@ -375,7 +370,6 @@ echo "  - Config: $REMINISCE_DIR/config.yaml"
 echo "  - Docker Compose: $REMINISCE_DIR/docker-compose.yml"
 echo "  - Images: $REMINISCE_DIR/uploaded_images"
 echo "  - Videos: $REMINISCE_DIR/uploaded_videos"
-echo "  - P2P Backups: $REMINISCE_DIR/backups"
 echo "  - Iroh Data: $REMINISCE_DIR/iroh_data"
 echo "  - Node Identity: $REMINISCE_DIR/data"
 echo ""

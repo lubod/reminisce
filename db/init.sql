@@ -43,12 +43,6 @@ CREATE TABLE IF NOT EXISTS images (
     embedding_generated_at TIMESTAMPTZ, -- Timestamp when embedding was generated
     face_detection_completed_at TIMESTAMPTZ, -- Timestamp when face detection was completed (even if 0 faces found)
     deleted_at TIMESTAMPTZ, -- Timestamp for soft deletion
-    p2p_synced_at TIMESTAMPTZ, -- Timestamp when this media file was last synced to P2P network. NULL means needs sync.
-    p2p_shard_hash VARCHAR(255), -- Root hash or manifest hash of the object in P2P network (Blake3).
-    p2p_encryption_key BYTEA, -- 32-byte encryption key used for sharding (needed for re-sharding during rebalance)
-    p2p_encrypted_size BIGINT, -- Size of the encrypted blob before erasure coding (needed for reconstruction)
-    p2p_data_shards INTEGER DEFAULT 3,
-    p2p_parity_shards INTEGER DEFAULT 2,
     aesthetic_score REAL, -- AI-computed aesthetic quality score (0–10)
     sharpness_score REAL, -- Laplacian variance sharpness score
     width INTEGER, -- Image width in pixels
@@ -93,10 +87,6 @@ CREATE INDEX IF NOT EXISTS idx_images_description_exists ON images(hash) WHERE d
 CREATE INDEX IF NOT EXISTS idx_images_description_pending ON images(created_at) WHERE description IS NULL AND deleted_at IS NULL;
 -- Index to find images that haven't had face detection run yet (excludes soft-deleted)
 CREATE INDEX IF NOT EXISTS idx_images_face_detection_pending ON images(face_detection_completed_at) WHERE face_detection_completed_at IS NULL AND deleted_at IS NULL;
--- Index for finding unsynced images efficiently (P2P media replication)
-CREATE INDEX IF NOT EXISTS idx_images_need_sync ON images(created_at) WHERE p2p_synced_at IS NULL;
--- Index for looking up P2P synced status
-CREATE INDEX IF NOT EXISTS idx_images_p2p_synced ON images(p2p_synced_at);
 -- Composite index for main gallery query: WHERE user_id = $N AND deleted_at IS NULL ORDER BY created_at DESC
 CREATE INDEX IF NOT EXISTS idx_images_user_created ON images(user_id, created_at DESC) WHERE deleted_at IS NULL;
 -- Index to find images that haven't had quality scoring run yet (excludes soft-deleted)
@@ -110,8 +100,6 @@ ALTER TABLE images ADD COLUMN IF NOT EXISTS height INTEGER;
 ALTER TABLE images ADD COLUMN IF NOT EXISTS file_size_bytes BIGINT;
 ALTER TABLE images ADD COLUMN IF NOT EXISTS quality_score_generated_at TIMESTAMPTZ;
 ALTER TABLE images ADD COLUMN IF NOT EXISTS duplicates_checked_at TIMESTAMPTZ;
-ALTER TABLE images ADD COLUMN IF NOT EXISTS p2p_segment_count INTEGER NOT NULL DEFAULT 1;
-ALTER TABLE images ADD COLUMN IF NOT EXISTS p2p_segment_enc_sizes BIGINT[] DEFAULT NULL;
 
 -- Pre-computed near-duplicate pairs (background worker populates this)
 CREATE TABLE IF NOT EXISTS image_duplicate_pairs (
@@ -179,12 +167,6 @@ CREATE TABLE IF NOT EXISTS videos (
     verification_status INTEGER NOT NULL DEFAULT 0 CONSTRAINT chk_videos_verification_status CHECK (verification_status IN (-1, 0, 1)), -- 0: not verified/pending, 1: OK/verified, -1: NOK/failed
     description TEXT, -- AI-generated description of the video
     deleted_at TIMESTAMPTZ, -- Timestamp for soft deletion
-    p2p_synced_at TIMESTAMPTZ, -- Timestamp when this media file was last synced to P2P network. NULL means needs sync.
-    p2p_shard_hash VARCHAR(255), -- Root hash or manifest hash of the object in P2P network (Blake3).
-    p2p_encryption_key BYTEA, -- 32-byte encryption key used for sharding (needed for re-sharding during rebalance)
-    p2p_encrypted_size BIGINT, -- Size of the encrypted blob before erasure coding (needed for reconstruction)
-    p2p_data_shards INTEGER DEFAULT 3,
-    p2p_parity_shards INTEGER DEFAULT 2,
     embedding vector(1152), -- SigLIP keyframe centroid embedding vector for semantic video search
     embedding_generated_at TIMESTAMPTZ, -- Timestamp when video embedding was generated
     PRIMARY KEY (user_id, hash)
@@ -210,10 +192,6 @@ WHERE embedding_generated_at IS NULL AND deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_videos_hash ON videos(hash);
 -- Partial index for thumbnail queries (only index rows with thumbnails)
 CREATE INDEX IF NOT EXISTS idx_videos_has_thumbnail ON videos(has_thumbnail) WHERE has_thumbnail = true;
--- Index for finding unsynced videos efficiently (P2P media replication)
-CREATE INDEX IF NOT EXISTS idx_videos_need_sync ON videos(created_at) WHERE p2p_synced_at IS NULL;
--- Index for looking up P2P synced status
-CREATE INDEX IF NOT EXISTS idx_videos_p2p_synced ON videos(p2p_synced_at);
 -- Composite index for main gallery query: WHERE user_id = $N AND deleted_at IS NULL ORDER BY created_at DESC
 CREATE INDEX IF NOT EXISTS idx_videos_user_created ON videos(user_id, created_at DESC) WHERE deleted_at IS NULL;
 
@@ -347,9 +325,6 @@ CREATE TABLE IF NOT EXISTS ai_settings (
     enable_face_detection BOOLEAN NOT NULL DEFAULT TRUE,
     face_detection_parallel_count INTEGER NOT NULL DEFAULT 10,
 
-    -- Backup settings
-    enable_media_backup BOOLEAN NOT NULL DEFAULT FALSE,
-
     -- Metadata
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -397,37 +372,6 @@ CREATE INDEX IF NOT EXISTS idx_video_labels_video ON video_labels(video_user_id,
 -- Composite for gallery label filter JOIN: ON t.hash = l.video_hash AND t.user_id = l.video_user_id AND l.label_id = $N
 CREATE INDEX IF NOT EXISTS idx_video_labels_hash_label ON video_labels(video_hash, label_id);
 
--- P2P Storage Nodes table
-CREATE TABLE IF NOT EXISTS p2p_nodes (
-    node_id VARCHAR(64) PRIMARY KEY, -- Ed25519 public key in hex
-    public_addr VARCHAR(255),
-    last_seen TIMESTAMPTZ DEFAULT NOW(),
-    is_active BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMPTZ DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_p2p_nodes_last_seen ON p2p_nodes(last_seen);
-
--- P2P Shards table (maps media to distributed chunks)
-CREATE TABLE IF NOT EXISTS p2p_shards (
-    id BIGSERIAL PRIMARY KEY,
-    file_hash VARCHAR(255) NOT NULL, -- Media hash (BLAKE3)
-    shard_index INTEGER NOT NULL, -- 0 to 4 for 3/5 EC
-    node_id VARCHAR(64) REFERENCES p2p_nodes(node_id) ON DELETE CASCADE,
-    shard_hash VARCHAR(64) NOT NULL, -- BLAKE3 hash of the shard itself
-    last_checked_at TIMESTAMPTZ, -- When this shard was last verified on the remote node
-    last_audit_attempt_at TIMESTAMPTZ, -- Last audit attempt timestamp to prevent queue starvation
-    created_at TIMESTAMPTZ DEFAULT NOW(),
-    UNIQUE(file_hash, shard_index)
-);
-
-ALTER TABLE p2p_shards ADD COLUMN IF NOT EXISTS last_audit_attempt_at TIMESTAMPTZ;
-
-CREATE INDEX IF NOT EXISTS idx_p2p_shards_file_hash ON p2p_shards(file_hash);
-CREATE INDEX IF NOT EXISTS idx_p2p_shards_node_id ON p2p_shards(node_id);
-CREATE INDEX IF NOT EXISTS idx_p2p_shards_audit_order
-    ON p2p_shards ((COALESCE(last_audit_attempt_at, last_checked_at)) ASC NULLS FIRST, id ASC);
-
 CREATE INDEX IF NOT EXISTS idx_faces_user_person ON faces(user_id, person_id);
 CREATE INDEX IF NOT EXISTS idx_videos_description_fts
     ON videos USING GIN (to_tsvector('english', COALESCE(description, '') || ' ' || COALESCE(name, '')));
@@ -447,41 +391,7 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
 CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id ON refresh_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_refresh_tokens_expires_at ON refresh_tokens(expires_at);
 
--- Database backup manifest: rolling list of P2P-backed pg_dump snapshots.
--- Kept separate from media p2p_shards so the audit worker's orphan cleanup never
--- touches DB-backup shards (they have no corresponding images/videos row).
-CREATE TABLE IF NOT EXISTS db_backups (
-    id BIGSERIAL PRIMARY KEY,
-    backup_hash VARCHAR(64) NOT NULL UNIQUE, -- BLAKE3 of the plaintext dump
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    size_bytes BIGINT NOT NULL, -- plaintext dump size
-    encrypted_size BIGINT NOT NULL, -- ciphertext size before erasure coding (single-segment)
-    data_shards INTEGER NOT NULL DEFAULT 3,
-    parity_shards INTEGER NOT NULL DEFAULT 2,
-    encryption_key BYTEA NOT NULL, -- per-backup ChaCha20 key, encrypted with master key
-    segment_count INTEGER NOT NULL DEFAULT 1,
-    segment_enc_sizes BIGINT[] DEFAULT NULL -- per-segment encrypted sizes for large dumps
-);
-
-CREATE INDEX IF NOT EXISTS idx_db_backups_created_at ON db_backups(created_at DESC);
-
--- Shard placement map for DB backups (which node holds which shard).
-CREATE TABLE IF NOT EXISTS db_backup_shards (
-    id BIGSERIAL PRIMARY KEY,
-    backup_hash VARCHAR(64) NOT NULL REFERENCES db_backups(backup_hash) ON DELETE CASCADE,
-    shard_index INTEGER NOT NULL, -- 0 to 4 for 3/5 EC
-    node_id VARCHAR(64) NOT NULL,
-    shard_hash VARCHAR(64) NOT NULL, -- BLAKE3 hash of the shard itself
-    created_at TIMESTAMPTZ DEFAULT NOW(),
-    UNIQUE(backup_hash, shard_index)
-);
-
-CREATE INDEX IF NOT EXISTS idx_db_backup_shards_backup_hash ON db_backup_shards(backup_hash);
-CREATE INDEX IF NOT EXISTS idx_db_backup_shards_node_id ON db_backup_shards(node_id);
-
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS file_size_bytes BIGINT;
-ALTER TABLE videos ADD COLUMN IF NOT EXISTS p2p_segment_count INTEGER NOT NULL DEFAULT 1;
-ALTER TABLE videos ADD COLUMN IF NOT EXISTS p2p_segment_enc_sizes BIGINT[] DEFAULT NULL;
 
 -- Composite index for get_persons/get_person face join query plan coverage
 CREATE INDEX IF NOT EXISTS idx_faces_person_image ON faces(person_id, image_user_id, image_hash);

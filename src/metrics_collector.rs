@@ -68,12 +68,6 @@ pub async fn start_metrics_collector(
                     ("system_disk_used_percent".into(), disk_pct),
                     ("system_disk_free_gb".into(), disk_free_gb),
                     ("db_pool_util_percent".into(), pool_util(&main_pool)),
-                    (
-                        "backup_peers_available".into(),
-                        find("backup_peers_available")
-                            .map(family_gauge)
-                            .unwrap_or(0.0),
-                    ),
                 ];
 
                 // 4. Per-hour rates from counter deltas
@@ -199,14 +193,6 @@ fn family_counter(family: &prometheus::proto::MetricFamily) -> f64 {
         .sum()
 }
 
-fn family_gauge(family: &prometheus::proto::MetricFamily) -> f64 {
-    family
-        .get_metric()
-        .first()
-        .filter(|m| m.has_gauge())
-        .map(|m| m.get_gauge().get_value())
-        .unwrap_or(0.0)
-}
 
 /// Estimate a histogram percentile (linear interpolation) in milliseconds.
 fn hist_percentile_ms(h: &prometheus::proto::Histogram, q: f64) -> Option<f64> {
@@ -270,14 +256,6 @@ mod tests {
 
         assert_eq!(family_counter(&fam), 42.0);
 
-        let mut gfam = prometheus::proto::MetricFamily::default();
-        let mut gm = prometheus::proto::Metric::default();
-        let mut g = prometheus::proto::Gauge::default();
-        g.set_value(123.5);
-        gm.set_gauge(g);
-        gfam.mut_metric().push(gm);
-
-        assert_eq!(family_gauge(&gfam), 123.5);
     }
 
     #[test]

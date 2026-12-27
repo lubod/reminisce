@@ -8,14 +8,12 @@ Core server implementation for Reminisce, containing the Actix-web HTTP API serv
 1. Force-register Prometheus metrics (`metrics::init_metrics()`) and create the shutdown `CancellationToken`.
 2. Initialize database pools (`db.rs` -> `MainDbPool`, `WorkerDbPool`, and `GeotaggingDbPool`).
 3. Run pending database migrations automatically.
-4. Initialize P2P node context if P2P mode is enabled (`np2p`).
 5. Spawn background worker loops as Tokio tasks (`*_worker.rs`).
 6. Bind and run Actix HTTP server (`services/`) with the configured middleware stack.
 
 ```
 main.rs (config + telemetry) -> lib.rs::run_server ──┬──▶ Metrics & DB Pools & Migrations
-                                                     ├──▶ P2P Node Context
-                                                     ├──▶ Tokio Workers (AI, Verification, Replication, Audit, Rebalance, Duplicates, DB Backup)
+                                                     ├──▶ Tokio Workers (AI, Verification, Duplicates)
                                                      └──▶ Actix HTTP Server
 ```
 
@@ -39,5 +37,3 @@ main.rs (config + telemetry) -> lib.rs::run_server ──┬──▶ Metrics & 
 - [media_utils.rs](media_utils.rs): Thumbnail generation, EXIF metadata extraction.
 - [geo_utils.rs](geo_utils.rs): Geocoding & reverse geocoding via PostGIS / geotagging DB.
 - [ai_client.rs](ai_client.rs): Shared gRPC client (`tonic`); `AiClient::shared(&config)` caches a multiplexed HTTP/2 `Channel` behind an `RwLock` and invalidates/reconnects on `Unavailable`/`Unknown` transport failures. `is_permanent_failure()` classifies tonic statuses (`InvalidArgument`, `Unauthenticated`, `PermissionDenied`, …) so workers only skip genuinely permanent errors.
-- [db_backup_worker.rs](db_backup_worker.rs): Periodic `pg_dump` → encrypt → 3/5 shard → P2P upload; rolling `db_backups` manifest with retention pruning (sends `DeleteShardRequest`).
-- [db_restore.rs](db_restore.rs): Reconstruct + decrypt a DB snapshot from P2P shards; reads/writes the on-disk restore manifest (`db_manifests/`) used when the DB itself is lost. Consumed by the `disaster_recovery` CLI binary. Mesh manifests are encrypted with a nonce bound to `backup_hash` (no nonce reuse across snapshots).

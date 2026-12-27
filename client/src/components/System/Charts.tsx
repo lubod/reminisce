@@ -23,7 +23,6 @@ const CHARTS: ChartSpec[] = [
     { title: "HTTP latency p95", names: ["http_p95_ms"], unit: "ms" },
     { title: "Errors", names: ["ai_errors_per_hr"], unit: "/hr" },
     { title: "Pending backlog", names: ["backlog_description", "backlog_embedding", "backlog_face"], unit: "images" },
-    { title: "Backup peers", names: ["backup_peers_available"], unit: "peers" },
 ];
 
 function toSvg(series: Series, minT: number, maxT: number, minV: number, maxV: number): string {
@@ -213,7 +212,6 @@ function shortName(name: string): string {
         backlog_description: "Desc",
         backlog_embedding: "Embed",
         backlog_face: "Face",
-        backup_peers_available: "Peers",
     };
     return map[name] ?? name;
 }

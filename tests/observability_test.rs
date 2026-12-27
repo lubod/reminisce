@@ -107,8 +107,7 @@ async fn test_observability_series() {
          (NOW() - INTERVAL '10 minutes', 'system_cpu_percent', 12.5),
          (NOW() - INTERVAL '5 minutes', 'system_cpu_percent', 15.0),
          (NOW() - INTERVAL '2 minutes', 'system_mem_percent', 45.2),
-         (NOW() - INTERVAL '1 minute', 'system_disk_free_gb', 250.0),
-         (NOW(), 'backup_peers_available', 2.0)",
+         (NOW() - INTERVAL '1 minute', 'system_disk_free_gb', 250.0)",
         &[],
     ).await;
 

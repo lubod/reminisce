@@ -1,7 +1,7 @@
 # Security
 
 This document summarises the security posture of Reminisce and the hardening that has
-been applied. It covers authentication/authorization, the P2P crypto boundary, and the
+been applied. It covers authentication/authorization, transport security, and the
 operational defaults you should not undo.
 
 ## Threat model (summary)
@@ -9,10 +9,8 @@ operational defaults you should not undo.
 - The web/API layer assumes an attacker who may be an **unauthenticated network peer**
   or a **low-privilege logged-in user** (e.g. a malicious `viewer`/`user`), including
   attempts to escalate via the short-lived media token.
-- The P2P layer uses **direct QUIC connections over LAN or a Tailscale WireGuard tailnet**
-  (`100.64.0.0/10` / `*.ts.net`). There is no central coordinator or relay server.
-  Every node authenticates via its Ed25519 TLS certificate, storage nodes pin the
-  authorized owner node ID, and shards are encrypted before upload.
+- Distributed encrypted P2P backup (`np2p` / `np2pd`) was extracted into a standalone
+  project (`np2p-backup`).
 - An attacker with the **master secret** (`api_secret_key`) can forge the system, so it
   must be protected (see [deployment.md](deployment.md)).
 
@@ -48,29 +46,6 @@ operational defaults you should not undo.
   Android tooling. **Deployments exposing the API to the public Internet must enforce
   HTTPS end-to-end.**
 
-## P2P / storage (`np2p`)
-
-- **Identity = Ed25519 key, bound to TLS.** Each node's public key is its node_id; QUIC
-  connections pin the certificate to the dialed node_id (`sni_for_node_id` + cert
-  verifier). Public keys are extracted from certificates with a **strict
-  subjectPublicKeyInfo structure walk** (not a DER byte-pattern scan), closing the
-  crafted-cert identity-impersonation (MITM / registry poisoning) primitive.
-- **Shard tokens are operation-bound.** A token signs
-  `op_tag ‖ shard_hash ‖ timestamp` with `ShardOp::{Store, Retrieve, Delete}`, so a
-  captured retrieve token can never be replayed to delete (or store) the same shard.
-  The 5-minute timestamp window bounds replay.
-- **Storage nodes fail closed.** `np2pd` refuses to start unless the owner is pinned
-  with `--authorized-node-id <home-server-node-id>` **or** the operator explicitly
-  passes `--allow-unpinned`. Running unpinned (or owner-pinned) restricts who may
-  store/retrieve/delete shards.
-- **Encryption nonce safety.** The ChaCha20-Poly1305 nonce is derived from
-  `blake3(key ‖ context ‖ content_hash)`, so two distinct payloads can never reuse a
-  nonce under the same key+context (identical content still reproduces identical
-  ciphertext for shard-repair compatibility).
-- **Direct Tailscale/LAN transport.** The legacy coordinator relay was removed; peers
-  connect directly over LAN or Tailscale WireGuard (`100.64.0.0/10`). All shards are
-  encrypted with ChaCha20-Poly1305 before leaving the home server.
-
 ## Operations / deployment defaults
 
 - `install.sh` generates a **random 64-hex `api_secret_key`** at install time
@@ -92,8 +67,6 @@ operational defaults you should not undo.
   HTTPS servers use Trust-On-First-Use (TOFU) SHA-256 certificate pinning
   (`TofuCertificatePinManager`).
 - Docker images are not digest-pinned.
-- Legacy `NodeIdentity::from_secret` uses a single BLAKE3 hash (weaker for low-entropy
-  inputs); set `p2p_identity_kdf: "argon2id"` to enable memory-hard derivation.
 
 ## Reporting
 

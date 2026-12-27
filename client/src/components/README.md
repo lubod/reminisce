@@ -28,7 +28,7 @@ React UI component inventory. Components render the visual interface, handle use
 - [DirectoryImportModal.tsx](DirectoryImportModal.tsx): Browser local directory import dialog (`MediaStore`).
 
 ### System Observability
-- [System/](System): In-app diagnostics (`AiModelsViewer.tsx`, `Charts.tsx`, `ErrorsViewer.tsx`, `LogViewer.tsx`, `P2PRebalanceProgress.tsx`).
+- [System/](System): In-app diagnostics (`AiModelsViewer.tsx`, `Charts.tsx`, `ErrorsViewer.tsx`, `LogViewer.tsx`).
 
 ### People & Faces
 - [People.tsx](People.tsx): Overview grid of recognized faces and clusters (`PersonStore`).

@@ -22,11 +22,7 @@ Connection pooling via `deadpool-postgres`. Three pools: `MainDbPool` (HTTP hand
 | `persons` | Face clusters; optional `name`; `representative_embedding` is the cluster centroid |
 | `labels` | User-defined tags; `image_labels` / `video_labels` are the M2M join tables |
 | `image_duplicate_pairs` | Pre-computed near-duplicate pairs (hash_a < hash_b invariant); populated by `duplicate_worker` |
-| `ai_settings` | Per-user toggles for AI features (descriptions, embeddings, face detection, backup) |
-| `p2p_nodes` | Known storage nodes — Ed25519 node ID + last known address |
-| `p2p_shards` | Shard placement map — which node holds which shard for which media file |
-| `db_backups` | Rolling manifest of P2P-backed `pg_dump` snapshots (`backup_hash` = BLAKE3 of the dump); stores the per-snapshot encryption key (encrypted with the master key) |
-| `db_backup_shards` | Shard placement map for DB snapshots. Kept separate from `p2p_shards` so the audit worker's orphan cleanup never touches them |
+| `ai_settings` | Per-user toggles for AI features (descriptions, embeddings, face detection) |
 | `refresh_tokens` | Revocable SHA-256-hashed refresh tokens for cookie/mobile session renewal |
 | `metric_samples` | Persistent time-series store backing the in-app `/system` 1D/30D/90D charts |
 | `schema_migrations` | Applied migration tracking table populated automatically at startup |
@@ -37,15 +33,8 @@ Connection pooling via `deadpool-postgres`. Three pools: `MainDbPool` (HTTP hand
 |--------|---------|
 | `hash` | BLAKE3 content hash — the natural key for deduplication and P2P addressing |
 | `deleted_at` | Soft delete timestamp; `NULL` = active. All queries filter `WHERE deleted_at IS NULL` |
-| `p2p_synced_at` | `NULL` = not yet replicated to P2P; set to `NOW()` after successful shard upload |
-| `p2p_encryption_key` | 32-byte ChaCha20Poly1305 key stored in DB; needed for repair and restore |
-| `p2p_encrypted_size` | Ciphertext size before erasure coding; needed to reconstruct segment boundaries |
-| `p2p_segment_count` | `1` for files ≤ 256 MB; `> 1` for large files split across segments |
-| `p2p_segment_enc_sizes` | Array of per-segment encrypted sizes (parallel to segment index) |
 | `embedding` | 1152-dim vector; `NULL` until AI worker processes the image. On `videos`, the normalized centroid of its keyframe embeddings |
 | `embedding_generated_at` | Set when embedding generation finished (including permanent failures); `NULL` = pending. Present on both `images` and `videos` |
-| `p2p_data_shards` / `p2p_parity_shards` | Per-file Reed-Solomon coding parameters (default `3` / `2`) |
-| `p2p_last_attempt_at` | Last replication attempt timestamp for backoff/anti-starvation |
 | `orientation` | EXIF or AI-detected (BEiT) rotation angle on `images` |
 | `verification_status` | `0` = pending, `1` = OK, `-1` = failed (hash mismatch on disk) |
 
@@ -63,10 +52,6 @@ Worker-specific partial indexes avoid full-table scans in background loops:
 -- AI worker: unprocessed images
 CREATE INDEX idx_images_embedding_status ON images(embedding_generated_at)
     WHERE embedding_generated_at IS NULL AND deleted_at IS NULL;
-
--- Replication worker: unsynced images
-CREATE INDEX idx_images_need_sync ON images(created_at)
-    WHERE p2p_synced_at IS NULL;
 
 -- Video embedding backfill: unprocessed videos
 CREATE INDEX idx_videos_embedding_status ON videos(embedding_generated_at)
@@ -91,13 +76,14 @@ All migrations are idempotent (`ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT 
 | `008_metric_series.sql` | `metric_samples` time-series store backing the in-app 1D/30D/90D charts |
 | `009_replication_attempt.sql` | `p2p_last_attempt_at` on `images`/`videos`; drives replication backoff so transient failures can't retry-storm or head-of-line-block the queue |
 | `010_ai_poison.sql` | `description_failed_attempts` + `description_started_at` on `images`/`videos`; parks crash-poison images as `[skipped]` after a retry cap and gates the un-park sweep on when a description actually started |
-| `011_scale_indexes_and_bigint.sql` | Promotes `file_size_bytes` and `p2p_encrypted_size` to `BIGINT`, adds `p2p_shards.last_audit_attempt_at`, `idx_faces_user_person`, `idx_videos_description_fts`, and the `refresh_tokens` table |
+| `011_scale_indexes_and_bigint.sql` | Promotes `file_size_bytes` to `BIGINT`, adds `idx_faces_user_person`, `idx_videos_description_fts`, and the `refresh_tokens` table |
+| `012_drop_p2p_backup.sql` | Drops legacy P2P/backup tables and columns (backup extracted to standalone `np2p-backup`) |
 
-All eleven are embedded in the server (`src/db.rs`) and run once on startup, tracked in `schema_migrations`.
+All twelve are embedded in the server (`src/db.rs`) and run once on startup, tracked in `schema_migrations`.
 
 To apply manually:
 ```bash
-psql "$DATABASE_URL" -f db/migrations/005_add_segmented_sharding.sql
+psql "$DATABASE_URL" -f db/migrations/012_drop_p2p_backup.sql
 ```
 
 ## Fresh Setup
