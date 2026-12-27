@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 500" width="1024" height="500" role="img" aria-label="Reminisce feature graphic">
+  <defs>
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1120"/>
+      <stop offset="52%" stop-color="#111D38"/>
+      <stop offset="100%" stop-color="#0D47A1"/>
+    </linearGradient>
+    <radialGradient id="glow-blue" cx="18%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-warm" cx="92%" cy="18%" r="40%">
+      <stop offset="0%" stop-color="#FFD54F" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFD54F" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="icon-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#03A9F4" stop-opacity="0.2"/>
+    </linearGradient>
+    <filter id="icon-shadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#040812" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1024" height="500" fill="url(#bg-grad)"/>
+  <rect width="1024" height="500" fill="url(#glow-blue)"/>
+  <rect width="1024" height="500" fill="url(#glow-warm)"/>
+
+  <!-- Subtle decorative geometric rings on right edge -->
+  <circle cx="965" cy="95" r="145" fill="none" stroke="#38BDF8" stroke-opacity="0.08" stroke-width="1.5"/>
+  <circle cx="965" cy="95" r="220" fill="none" stroke="#38BDF8" stroke-opacity="0.05" stroke-width="1.5"/>
+
+  <!-- Subtle dot grid accent bottom-left -->
+  <g fill="#7DD3FC" fill-opacity="0.12">
+    <circle cx="48" cy="422" r="2.2"/><circle cx="72" cy="422" r="2.2"/><circle cx="96" cy="422" r="2.2"/><circle cx="120" cy="422" r="2.2"/>
+    <circle cx="48" cy="446" r="2.2"/><circle cx="72" cy="446" r="2.2"/><circle cx="96" cy="446" r="2.2"/><circle cx="120" cy="446" r="2.2"/>
+  </g>
+
+  <!-- Left: Reminisce app icon inside safe zone (x=96, y=155, 190x190) -->
+  <g transform="translate(96 155)" filter="url(#icon-shadow)">
+    <rect x="-4" y="-4" width="198" height="198" rx="46" fill="none" stroke="url(#icon-ring)" stroke-width="2.5"/>
+    <g transform="scale(1.759259)">
+      <rect width="108" height="108" rx="24" fill="#0D47A1"/>
+      <g transform="translate(10.8 10.8) scale(0.8)">
+        <g transform="rotate(-6 54 54)">
+          <path fill="#FFFFFF" d="M20,18 h68 v72 h-68 z"/>
+          <path fill="#ECEFF1" d="M25,23 h58 v50 h-58 z"/>
+          <path fill="#FFD54F" d="M54,65 m-18,0 a18,18 0,1,1 36,0"/>
+          <path fill="#FF8A65" d="M25,73 L45,45 L65,73 Z"/>
+          <path fill="#F4511E" d="M50,73 L70,55 L83,73 Z"/>
+        </g>
+        <path fill="#03A9F4" d="M78,75 c-4.4,0 -8,-3.6 -8,-8 c0-1.1,0.2-2.1,0.6-3 c-3.3-0.5-5.6-3.4-5.6-6.7 c0-3.7,3-6.7,6.7-6.7 c0.4,0,0.8,0,1.2,0.1 c1.4-2.8,4.3-4.8,7.6-4.8 c4.7,0,8.5,3.8,8.5,8.5 c0,0.3,0,0.5,0,0.8 c3.6,0.7,6.3,3.8,6.3,7.6 c0,4.2-3.4,7.7-7.7,7.7 L78,75z"/>
+        <path fill="#FFD600" d="M15,30l1.2,3.5l3.5,1.2l-3.5,1.2l-1.2,3.5l-1.2,-3.5l-3.5,-1.2l3.5,-1.2z"/>
+        <path fill="#FFD600" d="M92,45l1,2.5l2.5,1l-2.5,1l-1,2.5l-1,-2.5l-2.5,-1l2.5,-1z"/>
+        <path fill="#FFD600" d="M25,85l0.8,2l2,0.8l-2,0.8l-0.8,2l-0.8,-2l-2,-0.8l2,-0.8z"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- Right: Brand title, subtitle, and 3 pill badges -->
+  <g transform="translate(342 0)">
+    <!-- Small eyebrow label -->
+    <text x="2" y="168" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="600" letter-spacing="2.2" fill="#7DD3FC">OPEN SOURCE MEDIA VAULT</text>
+
+    <!-- Main title -->
+    <text x="0" y="236" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="72" font-weight="700" fill="#FFFFFF">Reminisce</text>
+
+    <!-- Subtitle -->
+    <text x="2" y="282" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="25" font-weight="400" fill="#CBD5E1">Private self-hosted photo &amp; video backup</text>
+
+    <!-- 3 rounded pill badges -->
+    <g transform="translate(0 318)">
+      <!-- Pill 1: No Cloud Fees -->
+      <rect x="0" y="0" width="166" height="44" rx="22" fill="#162849" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1.5"/>
+      <text x="83" y="28" text-anchor="middle" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="17" font-weight="600" fill="#E0F2FE">No Cloud Fees</text>
+
+      <!-- Pill 2: Encrypted P2P -->
+      <rect x="182" y="0" width="174" height="44" rx="22" fill="#162849" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1.5"/>
+      <text x="269" y="28" text-anchor="middle" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="17" font-weight="600" fill="#E0F2FE">Encrypted P2P</text>
+
+      <!-- Pill 3: Private AI Search -->
+      <rect x="372" y="0" width="194" height="44" rx="22" fill="#162849" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1.5"/>
+      <text x="469" y="28" text-anchor="middle" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="17" font-weight="600" fill="#E0F2FE">Private AI Search</text>
+    </g>
+  </g>
+</svg>

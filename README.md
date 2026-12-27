@@ -39,8 +39,10 @@ Android / Web client
 | [docs/p2p-backup.md](docs/p2p-backup.md) | P2P erasure coding, encryption, repair, restore |
 | [docs/database.md](docs/database.md) | Table reference, index strategy, migrations |
 | [docs/deployment.md](docs/deployment.md) | Docker setup, config reference, storage nodes, observability |
+| [docs/SECURITY.md](docs/SECURITY.md) | Security posture, auth/crypto boundaries, hardening logs |
+| [site/](site/README.md) | Static landing, privacy, and account-deletion site (`https://www.openreminisce.org`) |
 | [DEV_SETUP.md](DEV_SETUP.md) | Local development guide |
-| Swagger UI | `http://localhost:8080/swagger-ui/` (live API explorer when running) |
+| Swagger UI | `http://localhost:8080/swagger-ui/` (debug builds only) |
 
 ## Quick Start (Docker)
 
@@ -51,17 +53,20 @@ Android / Web client
 git clone https://github.com/lubod/reminisce.git
 cd reminisce
 
-# 2. Configure
-cp config-fullstack.yaml.example config-fullstack.yaml
-# Edit config-fullstack.yaml:
-#   - Set api_secret_key (generate: openssl rand -base64 32)
+# 2. Configure environment and server settings
+cp .env.example .env
+# Edit .env:
+#   - Set POSTGRES_PASSWORD
+#   - Set API_SECRET_KEY (generate: openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n')
+cp config-fullstack.yaml.example config.yaml
+# Edit config.yaml:
 #   - Optionally set tailscale_url (e.g. https://100.x.y.z:28443) for remote Android access
 
 # 3. Pull and start
 docker compose up -d
 ```
 
-The web UI will be available at `https://localhost:28444` (self-signed cert).
+The web UI will be available at `https://localhost:28443` (self-signed cert).
 
 Login uses a native form POST (`/api/auth/user-login-form`) that sets an httpOnly session
 cookie and redirects — this makes browsers reliably offer to save the password. (Chrome will
@@ -101,16 +106,16 @@ See [DEV_SETUP.md](DEV_SETUP.md) for a full local development guide with hot-rel
 
 ## AI Service
 
-The AI service runs as a Docker container (`lubod/reminisce-ai-server`) and exposes:
+The AI service runs as a Docker container (`lubod/reminisce-ai-server`). All backend inference runs over gRPC (`:50051`) with `API_SECRET_KEY` authentication (`x-api-key` metadata); HTTP (`:8081`) is kept only for `/health`:
 
-| Endpoint | Model | Speed |
-|----------|-------|-------|
-| `POST /embed/image` | SigLIP2 (1152-dim) | ~430ms |
-| `POST /embed/text` | SigLIP2 (1152-dim) | ~25ms |
-| `POST /describe` | SmolVLM-500M-Instruct | ~5.5s |
-| `POST /describe/qwen` | Qwen2.5-VL-3B | ~28s |
-| `POST /detect` | InsightFace buffalo_l | ~625ms |
+| RPC / Endpoint | Model | Speed |
+|----------------|-------|-------|
+| gRPC `EmbedImage` | SigLIP2 (1152-dim) | ~430ms |
+| gRPC `EmbedText` | SigLIP2 (1152-dim) | ~25ms |
+| gRPC `DescribeImage` | SmolVLM-500M-Instruct / Qwen3-VL-2B | ~5.5s (SmolVLM) |
+| gRPC `DetectFaces` | InsightFace buffalo_l | ~625ms |
 | gRPC `DetectOrientation` | BEiT-Base Image-Orientation-Fixer | ~few ms |
+| HTTP `GET /health` | Health check | <5ms |
 
 GPU acceleration is supported for AMD ROCm and CUDA. InsightFace runs on CPU to avoid ROCm ONNX crashes on RDNA3 iGPUs.
 

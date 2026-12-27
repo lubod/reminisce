@@ -114,20 +114,13 @@ The `./dev` script is your primary tool for development:
 
 ### Fast image sync to production (dev -> prod)
 
-When `dev` and `prod` are LXD containers on the **same LXD host**, skip the registry entirely and
-stream images through the host's LXD socket — dramatically faster than `docker push`/`pull`
-(server image ~18s instead of minutes):
+Skip the registry when streaming images directly over a fast LAN/bridge link:
 
 ```bash
-# On the LXD host (not inside the container)
-/home/ldr/docker-sync.sh                 # sync all Reminisce images dev -> prod
-/home/ldr/docker-sync.sh remind client   # only specific images (names: postgres reminiscent client ai-server p2p-node)
-/home/ldr/docker-sync.sh --list          # show images available in dev
-```
+# Stream a single image directly over SSH
+docker save <image> | gzip -1 | ssh <prod-host> "docker load"
 
-Equivalent one-liner for a single image:
-
-```bash
+# Or between two LXD containers on the same host
 lxc exec dev -- docker save <image> | gzip -1 | lxc exec prod -- docker load
 ```
 
@@ -137,7 +130,6 @@ lxc exec dev -- docker save <image> | gzip -1 | lxc exec prod -- docker load
 | `./dev clean`        | Remove local Rust build artifacts |
 | `./dev clean-docker` | **Destructive**: Remove all project containers AND volumes |
 | `./dev restore <file>`| Restore database from a backup SQL file |
-| `./dev start-obs`    | Start observability stack (Grafana/Prometheus) |
 | `./dev install-hooks`| Install git pre-push hook (runs cargo check, clippy, unit tests, client build before every push) |
 
 > **Recommended once per clone:** run `./dev install-hooks` so the pre-push verification hook guards every push. Bypass with `git push --no-verify` if needed.
@@ -150,7 +142,7 @@ lxc exec dev -- docker save <image> | gzip -1 | lxc exec prod -- docker load
 - **Frontend (Production UI):** https://localhost:28444 (via Nginx)
 - **API (Direct):** http://localhost:8080
 - **Swagger UI:** http://localhost:8080/swagger-ui/
-- **Grafana:** http://localhost:3000
+- **System Telemetry & Logs:** in-app `/system` page (admin only)
 - **Postgres Database:** `localhost:25432` (user: `postgres`, password: `postgres`, db: `reminisce_db`)
 - **Geotagging Database:** `localhost:5435` (user: `postgres`, password: `postgres`, db: `geotagging_db`)
 

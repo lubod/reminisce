@@ -20,11 +20,11 @@ np2p/
 - **Node Identity**: Ed25519 keypair formatted as hex string Node ID.
 - **Server identity binding**: Every `Node::connect` verifies the peer's self-signed cert public key equals the dialed 64-hex Node ID (split into two DNS labels, `first32.second32`, because a single 64-char label exceeds the 63-char DNS limit). Connections to non-node-id names are refused.
 - **Streaming upload auth**: `StoreShardStreamInit` carries a `ShardToken` bound to `blake3(file_hash || shard_index)`; storage nodes verify it before accepting chunks and enforce a 1 GiB per-shard cap plus a free-space guard.
-- **Detailed Design**: Refer to [DESIGN.md](file:///Users/ldr/work/reminisce/np2p/DESIGN.md) for complete protocol specification.
+- **Detailed Design**: Refer to [DESIGN.md](DESIGN.md) for complete protocol specification.
 
 ## Subdirectory Documentation
-- [src/network/](file:///Users/ldr/work/reminisce/np2p/src/network/README.md): Network transport, discovery, and message framing.
-- [src/storage/](file:///Users/ldr/work/reminisce/np2p/src/storage/README.md): Shard encryption, erasure coding, and disk layout.
+- [src/network/](src/network/README.md): Network transport, discovery, and message framing.
+- [src/storage/](src/storage/README.md): Shard encryption, erasure coding, and disk layout.
 
 ## Invariants & Gotchas
 - **Protocol Version Alignment**: All nodes participating in the P2P mesh must share the exact same `PROTOCOL_VERSION`.

@@ -32,7 +32,7 @@ A repo-checked-in git hook runs the full local verification suite (cargo check, 
 ```bash
 ./dev install-hooks        # or: git config core.hooksPath githooks
 ```
-The hook lives at [githooks/pre-push](file:///Users/ldr/work/reminisce/githooks/pre-push). Full DB integration tests are NOT run by the hook (they need Docker) — run them separately with `./dev test`. Bypass in an emergency with `git push --no-verify`.
+The hook lives at [githooks/pre-push](githooks/pre-push). Full DB integration tests are NOT run by the hook (they need Docker) — run them separately with `./dev test`. Bypass in an emergency with `git push --no-verify`.
 
 ---
 
@@ -60,7 +60,7 @@ npm run build
 ## Database Schema & Migrations
 
 The database initialization and composite indexes are defined in:
-- [db/init.sql](file:///Users/ldr/work/reminisce/db/init.sql)
+- [db/init.sql](db/init.sql)
 
 ---
 

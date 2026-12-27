@@ -29,12 +29,12 @@ main.tsx ──▶ telemetry.ts (OpenTelemetry initialization)
 3. **Tier 3 (UI Crash Boundary)**: `ErrorBoundary.tsx` wraps component trees to catch uncaught React rendering exceptions with a fallback error view.
 
 ## Subdirectories
-- [api/](file:///Users/ldr/work/reminisce/client/src/api): Axios HTTP client instance and request/response interceptors.
-- [components/](file:///Users/ldr/work/reminisce/client/src/components): React UI components grouped by feature area (`Dashboard/`, `Lightbox/`, `System/`).
-- [hooks/](file:///Users/ldr/work/reminisce/client/src/hooks): Shared React hooks (e.g. `useZoomPan.ts`).
-- [stores/](file:///Users/ldr/work/reminisce/client/src/stores): MobX reactive state stores and `RootStore`.
-- [types/](file:///Users/ldr/work/reminisce/client/src/types): Shared TypeScript interfaces for API DTOs and state objects.
-- [utils/](file:///Users/ldr/work/reminisce/client/src/utils): Helper utilities and loggers.
+- [api/](api): Axios HTTP client instance and request/response interceptors.
+- [components/](components): React UI components grouped by feature area (`Dashboard/`, `Lightbox/`, `System/`).
+- [hooks/](hooks): Shared React hooks (e.g. `useZoomPan.ts`).
+- [stores/](stores): MobX reactive state stores and `RootStore`.
+- [types/](types): Shared TypeScript interfaces for API DTOs and state objects.
+- [utils/](utils): Helper utilities and loggers.
 
 ## Invariants & Gotchas
 - **Hook Access**: Always access stores via `useStore()` hook rather than instantiating store classes directly in components.

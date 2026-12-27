@@ -21,7 +21,7 @@ echo "Valid for $DAYS_VALID days"
 
 # Generate private key and certificate
 # Including common LAN IP patterns and Tailscale MagicDNS wildcard in SAN to reduce browser friction
-SAN="DNS:localhost,DNS:reminisce.local,DNS:*.ts.net,IP:127.0.0.1,IP:192.168.1.197,IP:192.168.1.1,IP:10.0.0.1"
+SAN="DNS:localhost,DNS:reminisce.local,DNS:*.ts.net,IP:127.0.0.1,IP:192.168.1.100,IP:192.168.1.1,IP:10.0.0.1"
 if [ -n "${EXTRA_SAN_IPS:-}" ]; then
     SAN="${SAN},${EXTRA_SAN_IPS}"
     echo "Including extra SANs: ${EXTRA_SAN_IPS}"

@@ -9,9 +9,10 @@ operational defaults you should not undo.
 - The web/API layer assumes an attacker who may be an **unauthenticated network peer**
   or a **low-privilege logged-in user** (e.g. a malicious `viewer`/`user`), including
   attempts to escalate via the short-lived media token.
-- The P2P layer assumes **any internet host can reach storage nodes and the
-  coordinator**, and that the coordinator relay is **untrusted for confidentiality**
-  (it sees relayed payloads). Authenticity is enforced, secrecy is not via the relay.
+- The P2P layer uses **direct QUIC connections over LAN or a Tailscale WireGuard tailnet**
+  (`100.64.0.0/10` / `*.ts.net`). There is no central coordinator or relay server.
+  Every node authenticates via its Ed25519 TLS certificate, storage nodes pin the
+  authorized owner node ID, and shards are encrypted before upload.
 - An attacker with the **master secret** (`api_secret_key`) can forge the system, so it
   must be protected (see [deployment.md](deployment.md)).
 
@@ -47,7 +48,7 @@ operational defaults you should not undo.
   Android tooling. **Deployments exposing the API to the public Internet must enforce
   HTTPS end-to-end.**
 
-## P2P / storage (`np2p` + `coordinator`)
+## P2P / storage (`np2p`)
 
 - **Identity = Ed25519 key, bound to TLS.** Each node's public key is its node_id; QUIC
   connections pin the certificate to the dialed node_id (`sni_for_node_id` + cert
@@ -66,36 +67,33 @@ operational defaults you should not undo.
   `blake3(key ‖ context ‖ content_hash)`, so two distinct payloads can never reuse a
   nonce under the same key+context (identical content still reproduces identical
   ciphertext for shard-repair compatibility).
-- Coordinator: relay reads are time-bounded (30s), and channel registration removal on
-  disconnect is guarded by the connection's `stable_id` (a stale disconnect task cannot
-  wipe a reconnecting node).
-- Known gap: the coordinator relay transits plaintext payloads (authenticity-preserving,
-  confidentiality-neutral). Sensitive shards are encrypted before upload.
+- **Direct Tailscale/LAN transport.** The legacy coordinator relay was removed; peers
+  connect directly over LAN or Tailscale WireGuard (`100.64.0.0/10`). All shards are
+  encrypted with ChaCha20-Poly1305 before leaving the home server.
 
 ## Operations / deployment defaults
 
-- `generate_install.sh` generates a **random 64-hex `api_secret_key`** at install time
+- `install.sh` generates a **random 64-hex `api_secret_key`** at install time
   and no longer ships a default admin password. There is **no pre-seeded admin** — the
   first user creates it via the setup screen.
 - **Migrations fail fast.** A failed versioned migration is never recorded as applied
   and the server exits instead of starting on an inconsistent schema.
-- **Observability is private.** Grafana requires login (anonymous-admin disabled) and is
-  bound to `127.0.0.1` along with Prometheus/Alloy; external networks cannot reach them
-  or inject metrics. Loki log retention is **7 days**.
+- **Observability is in-app and admin-gated.** Live metrics, rolling time-series charts,
+  alerts, and error logs are served via the in-app `/system` dashboard (legacy external
+  Grafana/Prometheus/Alloy/Loki configs are archived under `observability/legacy/`).
 - Dev DB/AI ports bind to loopback (tests/backend still reach them via localhost).
 - The deploy pipeline runs a **secret scan** over tracked files (JWTs, private keys,
   `AKIA*`, placeholder secrets) and refuses to ship if any are found.
 
 ## Known gaps / follow-ups
 
-- **Android TLS**: the app disables certificate/hostname validation for private/local
-  server addresses and allows cleartext for its NetBird/CGNAT HTTP flow. This is a
-  deliberate product trade-off; the recommended follow-up is HTTPS-first with
-  per-host user-confirmed HTTP opt-in and TOFU pinning. Needs a build environment to
-  validate.
+- **Android TLS**: `usesCleartextTraffic="false"` is enforced globally outside loopback
+  dev hosts (`localhost`, `10.0.2.2`, `127.0.0.1`), and private LAN/Tailscale self-signed
+  HTTPS servers use Trust-On-First-Use (TOFU) SHA-256 certificate pinning
+  (`TofuCertificatePinManager`).
 - Docker images are not digest-pinned.
-- `NodeIdentity::from_secret` uses a single BLAKE3 (no memory-hard KDF); fine for the
-  high-entropy 64-hex secret it hashes, weaker for low-entropy inputs.
+- Legacy `NodeIdentity::from_secret` uses a single BLAKE3 hash (weaker for low-entropy
+  inputs); set `p2p_identity_kdf: "argon2id"` to enable memory-hard derivation.
 
 ## Reporting
 
@@ -124,9 +122,10 @@ client, Android, AI service):
 - **Admin gates**: four P2P status endpoints (discovered-peers, connection
   info, backup verify, backup status) now require the admin role — they
   exposed mesh topology and pairing material to any authenticated user.
-- **/metrics**: kept at any-authenticated-user by decision; the shipped
-  Prometheus scrape config performs unauthenticated scrapes and dashboards
-  depend on it. Accepted risk, documented here.
+- **/metrics**: kept at any-authenticated-user by decision at the time of that
+  review (note: the external Prometheus/Grafana stack was subsequently phased
+  out in favor of the in-app `/system` dashboard, and the `coordinator` crate
+  was later removed in favor of Tailscale-only discovery).
 - **Rebalance mutual exclusion**: CAS gate on REBALANCE_ACTIVE — API-triggered
   sweeps can no longer overlap the periodic worker and race on shard rows.
 - **Audit orphan-sweep grace period**: shards uploaded in the last 15 minutes

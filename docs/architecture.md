@@ -39,10 +39,10 @@
 
 Co-located architecture and invariant guides are maintained alongside code modules:
 
-- **Backend Core**: [src/README.md](file:///Users/ldr/work/reminisce/src/README.md) • [src/services/README.md](file:///Users/ldr/work/reminisce/src/services/README.md)
-- **Client Application**: [client/README.md](file:///Users/ldr/work/reminisce/client/README.md) • [client/src/README.md](file:///Users/ldr/work/reminisce/client/src/README.md) • [client/src/stores/README.md](file:///Users/ldr/work/reminisce/client/src/stores/README.md) • [client/src/api/README.md](file:///Users/ldr/work/reminisce/client/src/api/README.md) • [client/src/components/README.md](file:///Users/ldr/work/reminisce/client/src/components/README.md)
-- **P2P & Storage Crate**: [np2p/README.md](file:///Users/ldr/work/reminisce/np2p/README.md) • [np2p/src/network/README.md](file:///Users/ldr/work/reminisce/np2p/src/network/README.md) • [np2p/src/storage/README.md](file:///Users/ldr/work/reminisce/np2p/src/storage/README.md)
-- **AI Inference Service**: [ai/README.md](file:///Users/ldr/work/reminisce/ai/README.md)
+- **Backend Core**: [src/README.md](../src/README.md) • [src/services/README.md](../src/services/README.md)
+- **Client Application**: [client/README.md](../client/README.md) • [client/src/README.md](../client/src/README.md) • [client/src/stores/README.md](../client/src/stores/README.md) • [client/src/api/README.md](../client/src/api/README.md) • [client/src/components/README.md](../client/src/components/README.md)
+- **P2P & Storage Crate**: [np2p/README.md](../np2p/README.md) • [np2p/src/network/README.md](../np2p/src/network/README.md) • [np2p/src/storage/README.md](../np2p/src/storage/README.md)
+- **AI Inference Service**: [ai/README.md](../ai/README.md)
 
 ---
 
@@ -59,7 +59,7 @@ Co-located architecture and invariant guides are maintained alongside code modul
 
 ### Multi-Tenancy & Authentication
 - **Declarative Auth (`Claims`)**: REST endpoints declare `claims: Claims` in their function signature. `Claims` implements `actix_web::FromRequest` to automatically validate `Authorization: Bearer <token>` headers.
-- **Imperative Auth (`authenticate_request`)**: Used for raw media/thumbnail streaming endpoints where HTML `<img>` and `<video>` tags supply tokens via `?token=` query parameters.
+- **Imperative Auth (`authenticate_request`)**: Used for raw media/thumbnail streaming endpoints; authenticates via the `HttpOnly` session cookie (for browsers) or `Authorization: Bearer <token>` header (for mobile clients). Query-parameter `?token=` auth was removed.
 - **Native form login (`POST /api/auth/user-login-form`)**: the web login form is a real `application/x-www-form-urlencoded` POST — the backend sets the same httpOnly session cookie and responds `302` to `/` (or `/login?error=1`). Unlike a JSON/XHR login this is a genuine form submission + navigation, which makes browser password managers offer to save the credentials.
 - **Multi-Tenant Isolation**: Enforced at the SQL query layer using `WHERE user_id = $N` matching `claims.sub`.
 - **SQL Injection Safeguards**: Dynamic table interpolations are checked against an explicit whitelist via `validate_table_name()` (`"images"`, `"videos"`, etc.). `query_builder.rs` formats all user inputs as positional SQL parameters (`$1`, `$2`, ...).
@@ -92,7 +92,7 @@ Raw Media Stream ──▶ ChaCha20-Poly1305 Encrypt ──▶ Reed-Solomon (3 D
 ```
 
 1. **ChaCha20-Poly1305 Encryption (`encryption.rs`)**:
-   - **Deterministic Nonce Invariant**: Nonces are derived deterministically using $\text{BLAKE3}(\text{file\_hash} \parallel \text{segment})[0..12]$.
+   - **Deterministic Nonce Invariant**: Nonces are derived deterministically using $\text{BLAKE3}(\text{key} \parallel \text{context} \parallel \text{content\_hash})[0..12]$.
    - Re-encrypting the same file produces byte-for-byte identical ciphertexts, enabling independent audit workers to reconstruct missing shards without state desynchronization.
 2. **3/5 Reed-Solomon Erasure Coding (`erasure.rs`)**:
    - Encrypted data is split into **3 Data Shards** ($k=3$) and **2 Parity Shards** ($m=2$).
@@ -154,13 +154,13 @@ The AI worker extracts keyframes from each video with ffmpeg (every ~5s, capped)
 
 ### Web Client (`client/`)
 - **Tech Stack**: React 19 + TypeScript + Vite 5 + MobX + Tailwind CSS 4.
-- **MobX RootStore Pattern**: Single `RootStore` manages 8 domain stores (`AuthStore`, `MediaStore`, `PersonStore`, `DuplicatesStore`, `TrashStore`, `UIStore`, `StatsStore`, `LabelStore`).
+- **MobX RootStore Pattern**: Single `RootStore` manages 9 domain stores (`AuthStore`, `MediaStore`, `PersonStore`, `DuplicatesStore`, `TrashStore`, `UIStore`, `StatsStore`, `SystemStore`, `LabelStore`).
 - **Store Conventions**: Constructors invoke `makeAutoObservable(this)`. Post-await state mutations are wrapped in `runInAction()`. Components use `observer()` HOC wrappers for reactive re-rendering.
 - **Automatic Debouncing**: `MediaStore` uses MobX `reaction()` to debounce search queries and filter state changes automatically (300ms delay).
-- **Dual-Token Auth**:
-  - Headers (`Authorization: Bearer <token>`) attached automatically via Axios request interceptor for JSON API endpoints.
-  - Query parameters (`?token=${imageToken}`) appended to media URL sources for HTML `<img>` and `<video>` elements.
-  - 401 Response Interceptor automatically clears local storage tokens and redirects unauthenticated users to `/login`.
+- **Cookie-Based Session Auth**:
+  - Login/setup set `HttpOnly`, `SameSite=Lax` (`Secure` in production) `access_token` and `refresh_token` cookies; JWTs are never stored in `localStorage`.
+  - Media/thumbnail `<img>` and `<video>` requests authenticate automatically via the session cookie (never via `?token=` query parameters).
+  - The Axios 401 response interceptor attempts a cookie-based refresh and redirects unauthenticated users to `/login`.
 
 ### Android Application (`android_app/`)
 - **Background Sync (`WorkManager`)**: Scans Android `MediaStore` for new media and automatically uploads them to the home server when connected to Wi-Fi and charging.

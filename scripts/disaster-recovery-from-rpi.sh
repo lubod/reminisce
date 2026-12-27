@@ -16,7 +16,7 @@ umask 077
 # ─── Configuration (override via environment variables or edit a private copy) ──
 API_SECRET_KEY="${API_SECRET_KEY:-PASTE_YOUR_API_SECRET_KEY_HERE}"
 P2P_IDENTITY_KDF="${P2P_IDENTITY_KDF:-argon2id}"
-TAILSCALE_URL="${TAILSCALE_URL:-https://100.64.0.5:28443}"
+TAILSCALE_URL="${TAILSCALE_URL:-https://<home-server-tailscale-ip>:28443}"
 POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-CHANGE_ME_NEW_DB_PASSWORD}"
 REMINISCE_IMAGE="${REMINISCE_IMAGE:-lubod/reminisce:latest}"
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-lubod/reminisce-postgres:latest}"
@@ -26,9 +26,9 @@ RESTORE_DIR="${RESTORE_DIR:-./reminisce-restored}"
 # Format: "<64-hex-node-id>=<tailscale-ip>:<port>"
 # You can also override with comma-separated RPI_NODES_CSV="id1=ip:port,id2=ip:port".
 RPI_NODES=(
-  # "23497ef6652e1fac108767baf2132b4075fcccc7af9e23ee023d7f71fba5908f=100.64.0.6:5050"
-  # "6c2b0702429df82d259f7035789358202c801342724926c3315dba7e277e6107=100.64.0.6:5051"
-  # "6098509028d20be059994a932cd517ed81df3a769a2fc77ea548c53fe1a15454=100.64.0.6:5052"
+  # "<node-1-64-hex-id>=100.x.y.z:5050"
+  # "<node-2-64-hex-id>=100.x.y.z:5051"
+  # "<node-3-64-hex-id>=100.x.y.z:5052"
 )
 
 if [[ -n "${RPI_NODES_CSV:-}" ]]; then

@@ -45,7 +45,7 @@
 
 ## Store Listing Graphics & Testing
 
-- **App icon:** `512 × 512` PNG (export from `site/logo.svg`).
-- **Feature graphic:** `1024 × 500` PNG/JPEG.
+- **App icon:** [play-store-assets/icon-512.png](play-store-assets/icon-512.png) (`512 × 512` PNG, generated from `play-store-assets/icon-512.svg`).
+- **Feature graphic:** [play-store-assets/feature-graphic-1024x500.png](play-store-assets/feature-graphic-1024x500.png) (`1024 × 500` opaque PNG, generated from `play-store-assets/feature-graphic-1024x500.svg`).
 - **Phone screenshots:** at least 2 screenshots (recommended: Login/QR pairing, Local Gallery with upload badges, Server Gallery with AI search, Photo Detail/Map view).
 - **Closed Testing (personal Play developer accounts):** 12+ opted-in testers continuously for 14 days before applying for production access. (Organization accounts with a D-U-N-S number skip this requirement.)

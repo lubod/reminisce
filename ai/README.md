@@ -54,12 +54,12 @@ HTTP is kept **only** for container healthchecks. All inference moved to gRPC.
 **Orientation detection** uses a dedicated lightweight classifier (`amaye15/Beit-Base-Image-Orientation-Fixer`, Apache-2.0) instead of prompting a VLM — it is deterministic, ~2-3 orders of magnitude faster than Qwen2.5-VL generation, and maps directly to EXIF values 1/3/6/8. EXIF-first detection happens in Rust at ingest time (`services/ingest.rs`); this RPC is the **AI fallback** for images that carry no EXIF orientation (the Rust `ai_worker` calls it for `exif IS NULL AND orientation IS NULL` images and stores the result, which `media.rs` then injects at serve time).
 
 ## Key Files
-- [ai_service.py](file:///Users/ldr/work/reminisce/ai/ai_service.py): Model loading, HTTP `/health` + `/`, and gRPC server startup.
-- [ai_service_grpc.py](file:///Users/ldr/work/reminisce/ai/ai_service_grpc.py): gRPC servicer implementing all inference + health RPCs.
-- [proto/ai_service.proto](file:///Users/ldr/work/reminisce/proto/ai_service.proto): gRPC service & message definitions (source of truth for the wire contract).
-- [requirements.txt](file:///Users/ldr/work/reminisce/ai/requirements.txt): Python package dependencies.
-- [Dockerfile](file:///Users/ldr/work/reminisce/ai/Dockerfile): Container setup with CUDA/ROCm dependencies; regenerates gRPC stubs from the proto at build time.
-- [test_ai_service.py](file:///Users/ldr/work/reminisce/ai/test_ai_service.py): CPU-only unit tests for gRPC auth, input validation, and `DetectOrientation` EXIF mapping with mocked models.
+- [ai_service.py](ai_service.py): Model loading, HTTP `/health` + `/`, and gRPC server startup.
+- [ai_service_grpc.py](ai_service_grpc.py): gRPC servicer implementing all inference + health RPCs.
+- [proto/ai_service.proto](../proto/ai_service.proto): gRPC service & message definitions (source of truth for the wire contract).
+- [requirements.txt](requirements.txt): Python package dependencies.
+- [Dockerfile](Dockerfile): Container setup with CUDA/ROCm dependencies; regenerates gRPC stubs from the proto at build time.
+- [test_ai_service.py](test_ai_service.py): CPU-only unit tests for gRPC auth, input validation, and `DetectOrientation` EXIF mapping with mocked models.
 
 ## Invariants & Performance Gotchas
 - **Model Warmup**: Models are loaded into memory on service startup. Ensure sufficient VRAM/RAM (minimum 4 GB free) before starting container. The orientation classifier adds ~350 MB (BEiT-Base, fp32) on top of SigLIP2 + VLM + InsightFace.

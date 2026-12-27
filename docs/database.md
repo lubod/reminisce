@@ -6,7 +6,7 @@ PostgreSQL with extensions:
 - **pgvector** — 1152-dim SigLIP2 image embeddings + 512-dim InsightFace face embeddings; HNSW index for approximate nearest-neighbour search
 - **PostGIS** — `GEOGRAPHY(POINT, 4326)` for GPS coordinates; spatial index for geo radius queries
 
-Connection pooling via `deadpool-postgres`. Two pools: one for the main DB, one for the offline geocoding DB (separate PostGIS instance).
+Connection pooling via `deadpool-postgres`. Three pools: `MainDbPool` (HTTP handlers), `WorkerDbPool` (background workers, capped at 10), and `GeotaggingDbPool` (offline PostGIS geocoding DB).
 
 ## Tables
 
@@ -27,6 +27,9 @@ Connection pooling via `deadpool-postgres`. Two pools: one for the main DB, one 
 | `p2p_shards` | Shard placement map — which node holds which shard for which media file |
 | `db_backups` | Rolling manifest of P2P-backed `pg_dump` snapshots (`backup_hash` = BLAKE3 of the dump); stores the per-snapshot encryption key (encrypted with the master key) |
 | `db_backup_shards` | Shard placement map for DB snapshots. Kept separate from `p2p_shards` so the audit worker's orphan cleanup never touches them |
+| `refresh_tokens` | Revocable SHA-256-hashed refresh tokens for cookie/mobile session renewal |
+| `metric_samples` | Persistent time-series store backing the in-app `/system` 1D/30D/90D charts |
+| `schema_migrations` | Applied migration tracking table populated automatically at startup |
 
 ## Key Columns on `images` / `videos`
 
@@ -41,6 +44,9 @@ Connection pooling via `deadpool-postgres`. Two pools: one for the main DB, one 
 | `p2p_segment_enc_sizes` | Array of per-segment encrypted sizes (parallel to segment index) |
 | `embedding` | 1152-dim vector; `NULL` until AI worker processes the image. On `videos`, the normalized centroid of its keyframe embeddings |
 | `embedding_generated_at` | Set when embedding generation finished (including permanent failures); `NULL` = pending. Present on both `images` and `videos` |
+| `p2p_data_shards` / `p2p_parity_shards` | Per-file Reed-Solomon coding parameters (default `3` / `2`) |
+| `p2p_last_attempt_at` | Last replication attempt timestamp for backoff/anti-starvation |
+| `orientation` | EXIF or AI-detected (BEiT) rotation angle on `images` |
 | `verification_status` | `0` = pending, `1` = OK, `-1` = failed (hash mismatch on disk) |
 
 ## Index Strategy
@@ -85,8 +91,9 @@ All migrations are idempotent (`ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT 
 | `008_metric_series.sql` | `metric_samples` time-series store backing the in-app 1D/30D/90D charts |
 | `009_replication_attempt.sql` | `p2p_last_attempt_at` on `images`/`videos`; drives replication backoff so transient failures can't retry-storm or head-of-line-block the queue |
 | `010_ai_poison.sql` | `description_failed_attempts` + `description_started_at` on `images`/`videos`; parks crash-poison images as `[skipped]` after a retry cap and gates the un-park sweep on when a description actually started |
+| `011_scale_indexes_and_bigint.sql` | Promotes `file_size_bytes` and `p2p_encrypted_size` to `BIGINT`, adds `p2p_shards.last_audit_attempt_at`, `idx_faces_user_person`, `idx_videos_description_fts`, and the `refresh_tokens` table |
 
-All ten are embedded in the server (`src/db.rs`) and run once on startup, tracked in `schema_migrations`.
+All eleven are embedded in the server (`src/db.rs`) and run once on startup, tracked in `schema_migrations`.
 
 To apply manually:
 ```bash

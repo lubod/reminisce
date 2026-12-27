@@ -14,17 +14,15 @@
 | `docker-compose.yml` | Production: API, AI service, Postgres, nginx |
 | `docker/docker-compose-dev.yml` | Development with hot-reload and exposed debug ports |
 | `docker/docker-compose-build.yml` | Build images locally (used before pushing to registry) |
-| `docker/docker-compose-observability.yml` | Prometheus + Loki + Grafana monitoring stack |
 
 Start everything:
 ```bash
 docker compose up -d
-docker compose -f docker/docker-compose-observability.yml up -d  # optional
 ```
 
 ## First-Run Setup
 
-On a fresh database there are no users — `generate_install.sh` generates a random
+On a fresh database there are no users — `install.sh` generates a random
 `api_secret_key` and does **not** pre-seed an admin account. Open the web UI and the
 first visitor creates the admin via the setup screen.
 
@@ -38,15 +36,15 @@ curl -X POST http://localhost:8080/api/auth/setup \
 
 This endpoint returns `403` once any user exists, so it's safe to call idempotently.
 
-## Configuration (`config.yaml`)
+## Configuration (`config.yaml` and `.env`)
 
-Copy `config-fullstack.yaml.example` to `config-fullstack.yaml`. Required fields:
+Copy `.env.example` to `.env` (set `POSTGRES_PASSWORD` and `API_SECRET_KEY`) and copy `config-fullstack.yaml.example` to `config.yaml`. Required fields:
 
 ### Secret management (`api_secret_key`)
 
 `api_secret_key` is the **master secret** for the whole system — JWT signing, backup-key wrapping, the P2P node identity (when `p2p_deterministic_identity` is on), and mesh-manifest encryption all chain off it. Treat it accordingly:
 
-- `generate_install.sh` generates a **random 64-hex value** for `config.yaml` automatically; you don't need to invent one.
+- `install.sh` generates a **random 64-hex value** automatically; you don't need to invent one.
 - **Prefer env injection** over the file: set `API_SECRET_KEY` in the environment (it takes precedence over `config.yaml`, so the secret never touches disk).
 - If it must live in `config.yaml`, lock the file down: `chmod 600 config.yaml`. The server **warns at startup** if the file is readable by group/others.
 - Rotate it with care: rotating invalidates existing JWTs and changes the deterministic P2P node identity (existing shard tokens/owner-pins must be re-established).
@@ -105,14 +103,14 @@ docker exec -i reminisce-geotagging psql -U postgres -d geotagging_db -f /tmp/ge
 ## TLS / HTTPS
 
 The server uses `rustls`. Put TLS termination in nginx (see `nginx/` at the repo root) rather than configuring rustls directly. The included nginx config handles:
-- HTTPS on port 28444 (self-signed cert for LAN use)
+- HTTPS on port `28443` in `docker-compose.yml` (`28444` in `docker/docker-compose-dev.yml`, self-signed cert for LAN/Tailscale use)
 - WebSocket proxying for live updates
 - Static file serving for the React client
 - On the HTTP listener, credential-bearing paths (`user-login-form`, `user-login`,
   `setup`) are **307-redirected to HTTPS** so passwords never traverse cleartext.
 
 Session cookies are `Secure`, so an HTTP-only login can never establish a session —
-**use HTTPS (or a VPN like NetBird) to protect the media traffic itself.**
+**use HTTPS (or a VPN like Tailscale) to protect the media traffic itself.**
 
 ## Storage Nodes (Pi Setup)
 
@@ -201,30 +199,26 @@ docker run -d --name reminisce-p2p --restart unless-stopped \
 
 ## Observability
 
-All components export metrics and traces:
+Observability is built directly into the admin **in-app `/system` dashboard** (live system metrics, rolling 1D/30D/90D PostgreSQL time-series charts, health alerts, and deduplicated error logs).
 
 | Component | Endpoint | Format |
 |-----------|----------|--------|
 | Reminisce API | `GET /metrics` | Prometheus text |
 | AI service | `GET /metrics` | Prometheus text |
-| Traces | → `otlp_endpoint` | OTLP gRPC (bring your own backend, e.g. Tempo/Jaeger) |
+| Traces | → `otlp_endpoint` | OTLP gRPC (optional, bring your own backend) |
 
-Grafana dashboards are in `observability/grafana/dashboards/`. Promtail scrapes Docker container logs into Loki.
-
-> **Access control:** Grafana requires login (anonymous admin is disabled) and is bound
-> to `127.0.0.1` together with Prometheus and Alloy. Loki log retention is **7 days**.
-> Publish ports yourself only if you install your own auth in front.
+Legacy external Grafana/Prometheus/Loki/Alloy configurations are archived in `observability/legacy/`.
 
 Key metrics: `user_registrations_total`, `user_logins_total`, `user_login_failures_total`, `api_http_requests_total`, `api_http_request_duration_seconds`.
 
 ## Build and Push
 
 ```bash
-# Build ARM64 image for Pi nodes
-docker buildx build --platform linux/arm64 -t yourregistry/np2p-daemon:latest np2p/
+# Build and push multi-arch P2P storage node image (amd64 + arm64 for Raspberry Pi)
+docker buildx build --platform linux/amd64,linux/arm64 \
+  -f docker/Dockerfile.p2p --target storage \
+  -t yourregistry/reminisce-p2p:latest --push .
 
 # Build AMD64 image for home server
 docker buildx build --platform linux/amd64 -t yourregistry/reminisce:latest .
 ```
-
-> **Note:** Never cross-build the `p2p-node` image from an x86 host — the QUIC crypto benchmarks differ enough to cause subtle failures. Build on the Pi directly or use a native ARM64 runner.

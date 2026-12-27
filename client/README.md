@@ -26,7 +26,7 @@ npm test        # Unit tests (vitest + jsdom)
 Unit tests use **vitest** with the `jsdom` environment (config: `vitest.config.ts`, separate from `vite.config.ts` so the OpenTelemetry node stubs don't interfere). Store logic tests live next to stores as `*.test.ts` (e.g. `src/stores/MediaStore.test.ts`). **Note:** stores import `RootStore` via `import type` to avoid a runtime circular dependency (`RootStore` instantiates the stores) — keep it type-only.
 
 ## Directory Structure
-- [src/](file:///Users/ldr/work/reminisce/client/src): React component hierarchy, MobX stores, API client, and application entry point.
+- [src/](src): React component hierarchy, MobX stores, API client, and application entry point.
 
 ## Invariants & Gotchas
 - **Run in `client/`**: Never run `npm` or Vite commands from the workspace root. Always `cd client` first.

@@ -20,10 +20,10 @@ Tailscale VPN ─▶ UDP Unicast Write-In ──┘   (+ signed advertise_ip)  (
 2. **Direct Connection**: All shard and metadata traffic connects directly to the target node IP via QUIC (`P2PService::send_message`).
 
 ## Key Files
-- [protocol.rs](file:///Users/ldr/work/reminisce/np2p/src/network/protocol.rs): Message definitions and enum payloads.
-- [transport.rs](file:///Users/ldr/work/reminisce/np2p/src/network/transport.rs): Quinn QUIC endpoint creation and TLS configuration.
-- [discovery.rs](file:///Users/ldr/work/reminisce/np2p/src/network/discovery.rs): UDP LAN broadcast and Tailscale unicast write-in discovery.
-- [peer_registry.rs](file:///Users/ldr/work/reminisce/np2p/src/network/peer_registry.rs): Tiered peer address book with admission allow-list and explicit CLI overrides (`upsert_override`).
+- [protocol.rs](protocol.rs): Message definitions and enum payloads.
+- [transport.rs](transport.rs): Quinn QUIC endpoint creation and TLS configuration.
+- [discovery.rs](discovery.rs): UDP LAN broadcast and Tailscale unicast write-in discovery.
+- [peer_registry.rs](peer_registry.rs): Tiered peer address book with admission allow-list and explicit CLI overrides (`upsert_override`).
 
 ## Invariants & Gotchas
 - **Streaming Shard Upload Hash Check**: When receiving streaming shard uploads, nodes compute BLAKE3 hashes incrementally on incoming bytes and write to `.tmp` files. Shards are finalized and renamed ONLY if the calculated BLAKE3 hash matches the expected shard ID.

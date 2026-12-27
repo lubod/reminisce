@@ -14,16 +14,16 @@ State management layer implementing reactive state stores powered by MobX and Mo
 
 | Store | Role |
 |-------|------|
-| [RootStore.ts](file:///Users/ldr/work/reminisce/client/src/stores/RootStore.ts) | Central container instantiating and wiring all sub-stores |
-| [AuthStore.ts](file:///Users/ldr/work/reminisce/client/src/stores/AuthStore.ts) | Session state (HttpOnly cookie), current user identity, authentication status |
-| [MediaStore.ts](file:///Users/ldr/work/reminisce/client/src/stores/MediaStore.ts) | Media gallery grid state, pagination, filtering, search criteria, selection, `dispose()` reaction cleanup |
-| [PersonStore.ts](file:///Users/ldr/work/reminisce/client/src/stores/PersonStore.ts) | Face recognition clusters, person naming, and face assignment |
-| [LabelStore.ts](file:///Users/ldr/work/reminisce/client/src/stores/LabelStore.ts) | Tagging system, custom labels, and label assignment |
-| [DuplicatesStore.ts](file:///Users/ldr/work/reminisce/client/src/stores/DuplicatesStore.ts) | Near-duplicate image pairs, similarity scores, and review resolution |
-| [StatsStore.ts](file:///Users/ldr/work/reminisce/client/src/stores/StatsStore.ts) | Dashboard metrics, hardware storage stats, and database telemetry |
-| [SystemStore.ts](file:///Users/ldr/work/reminisce/client/src/stores/SystemStore.ts) | Logs, alerts, errors, GPU status, DB pool stats, and AI service diagnostics |
-| [TrashStore.ts](file:///Users/ldr/work/reminisce/client/src/stores/TrashStore.ts) | Soft-deleted media items and restoration |
-| [UIStore.ts](file:///Users/ldr/work/reminisce/client/src/stores/UIStore.ts) | Global UI state (loading/error/success flags, full-screen mode) |
+| [RootStore.ts](RootStore.ts) | Central container instantiating and wiring all sub-stores |
+| [AuthStore.ts](AuthStore.ts) | Session state (HttpOnly cookie), current user identity, authentication status |
+| [MediaStore.ts](MediaStore.ts) | Media gallery grid state, pagination, filtering, search criteria, selection, `dispose()` reaction cleanup |
+| [PersonStore.ts](PersonStore.ts) | Face recognition clusters, person naming, and face assignment |
+| [LabelStore.ts](LabelStore.ts) | Tagging system, custom labels, and label assignment |
+| [DuplicatesStore.ts](DuplicatesStore.ts) | Near-duplicate image pairs, similarity scores, and review resolution |
+| [StatsStore.ts](StatsStore.ts) | Dashboard metrics, hardware storage stats, and database telemetry |
+| [SystemStore.ts](SystemStore.ts) | Logs, alerts, errors, GPU status, DB pool stats, and AI service diagnostics |
+| [TrashStore.ts](TrashStore.ts) | Soft-deleted media items and restoration |
+| [UIStore.ts](UIStore.ts) | Global UI state (loading/error/success flags, full-screen mode) |
 
 ## Invariants & Gotchas
 - **Reaction Debouncing**: `MediaStore` uses MobX reactions to automatically refetch gallery pages when filter options change. Do not invoke manual refetch loops inside UI components.

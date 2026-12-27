@@ -16,7 +16,7 @@ struct Args {
     #[arg(long, help = "PostgreSQL connection URL (overrides config database_url)")]
     db_url: Option<String>,
 
-    #[arg(long, help = "Fallback storage node address (e.g. 192.168.1.155:5050) applied to shard node_ids missing a registered address")]
+    #[arg(long, help = "Fallback storage node address (e.g. 192.168.1.100:5050) applied to shard node_ids missing a registered address")]
     pi_addr: Option<String>,
 
     #[arg(long = "node", help = "Storage node override 'node_id=host:port' (repeatable)", value_parser = parse_node_override)]

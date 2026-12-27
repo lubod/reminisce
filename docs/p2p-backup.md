@@ -29,7 +29,7 @@ Constants (in `np2p/src/storage/mod.rs`):
 
 ## Mesh admission control
 
-Three layers decide who may participate; all default to permissive but log loudly:
+Two layers decide who may participate; home-server admission defaults to permissive with a loud warning, while storage nodes fail closed:
 
 | Layer | Mechanism | Enable |
 |-------|-----------|--------|
@@ -165,7 +165,7 @@ To restore from Raspberry Pi backups after losing the home server disk, you need
 
 Store these backups offline (e.g. password manager, encrypted USB drive, or printed emergency kit) — **never** on the same Raspberry Pi holding your P2P shards. Note that the `p2p_keys.escrow` file and `db_manifests/` are convenience backups for DB-only loss; for full disk loss, `api_secret_key` + the mesh-published manifest are sufficient.
 
-You can use [scripts/disaster-recovery-from-rpi.sh](file:///Users/ldr/work/reminisce/scripts/disaster-recovery-from-rpi.sh) as a template for a private offline recovery script (keep your filled-in copy with `API_SECRET_KEY` out of git and off the RPi). Supports `--verify-only` (non-destructive Tailscale check), `--db-only`, and `--full`.
+You can use [scripts/disaster-recovery-from-rpi.sh](../scripts/disaster-recovery-from-rpi.sh) as a template for a private offline recovery script (keep your filled-in copy with `API_SECRET_KEY` out of git and off the RPi). Supports `--verify-only` (non-destructive Tailscale check), `--db-only`, and `--full`.
 
 ## Disaster Recovery (`src/bin/disaster_recovery.rs`)
 
@@ -203,7 +203,7 @@ Reminisce uses direct QUIC connections over LAN or a Tailscale tailnet (`100.64.
 
 ## Peer Identity & LAN Address Synchronization
 
-When nodes communicate across local LANs or behind NAT tunnels, the in-memory `P2PService.registry` is automatically kept in sync with the PostgreSQL `p2p_nodes` table via `sync_db_nodes_to_registry()`.
+When nodes communicate across local LANs or over Tailscale, the in-memory `P2PService.registry` is automatically kept in sync with the PostgreSQL `p2p_nodes` table via `sync_db_nodes_to_registry()`.
 
 - **Registry Precedence**: In-memory discovered active connections take immediate precedence.
 - **Database Fallback**: When establishing a direct connection or repair transfer to a node ID not yet registered in memory, `lookup_node_addr()` falls back to PostgreSQL and immediately registers the peer in `P2PService.registry`, guaranteeing peer identity validation succeeds without rejection.

@@ -55,5 +55,5 @@ environment: "development"
 # Reverse proxies allowed to set X-Real-IP/X-Forwarded-For for rate
 # limiting. Loopback is always trusted; RFC1918 is NOT implicit.
 # rate_limit_trusted_proxies:
-#   - 192.168.1.197
+#   - 192.168.1.100
 
