@@ -78,8 +78,9 @@ All migrations are idempotent (`ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT 
 | `010_ai_poison.sql` | `description_failed_attempts` + `description_started_at` on `images`/`videos`; parks crash-poison images as `[skipped]` after a retry cap and gates the un-park sweep on when a description actually started |
 | `011_scale_indexes_and_bigint.sql` | Promotes `file_size_bytes` to `BIGINT`, adds `idx_faces_user_person`, `idx_videos_description_fts`, and the `refresh_tokens` table |
 | `012_drop_p2p_backup.sql` | Drops legacy P2P/backup tables and columns (backup extracted to standalone `np2p-backup`) |
+| `013_perf_indexes.sql` | Replaces `idx_metric_samples_name_ts` with `idx_metric_samples_ts`, adds partial indexes for missing thumbnails and orientation detection, drops redundant `idx_dup_pairs_user_sim` |
 
-All twelve are embedded in the server (`src/db.rs`) and run once on startup, tracked in `schema_migrations`.
+All thirteen are embedded in the server (`src/db.rs`) and run once on startup, tracked in `schema_migrations`.
 
 To apply manually:
 ```bash

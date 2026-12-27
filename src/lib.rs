@@ -222,10 +222,8 @@ pub async fn run_server(config: Config) -> std::io::Result<()> {
     }
 
     if config.database_url.is_none() {
-        error!("❌ Headless P2P storage node mode has been removed!");
-        return Err(std::io::Error::other(
-            "Headless mode removed - use standalone p2p daemon"
-        ));
+        error!("database_url is required in config");
+        return Err(std::io::Error::other("database_url is required"));
     }
 
     let database_url = config.database_url.clone()

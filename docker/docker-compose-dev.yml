@@ -5,9 +5,6 @@
 # Access points:
 #   Web UI:   https://localhost:28444  (or http://localhost:28081)
 #   API:      http://localhost:8080
-#
-# Discovery:
-#   - LAN broadcast / Tailscale unicast write-in on UDP port 5066; main server listens
 
 services:
   # === DATABASES ===
@@ -96,7 +93,6 @@ services:
       - ./uploaded_images:/app/uploaded_images
       - ./uploaded_videos:/app/uploaded_videos
       - ./logs:/app/logs
-      - reminisce_dev_p2p_data:/app/data/p2p
     environment:
       - RUST_LOG=info
       - API_SECRET_KEY=${API_SECRET_KEY:-}
@@ -132,4 +128,3 @@ volumes:
   ai_dev_model_cache:
   face_dev_model_cache:
   client_dev_ssl:
-  reminisce_dev_p2p_data:
