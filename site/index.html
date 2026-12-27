@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Reminisce — Self-Hosted Photo Backup &amp; AI Search</title>
+  <meta name="description" content="Back up photos and videos from Android to your own hardware with encrypted 3/5 P2P redundancy and local AI semantic search. Open source (AGPL v3), zero telemetry.">
+  <link rel="canonical" href="https://www.openreminisce.org/">
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <meta property="og:title" content="Reminisce — Self-Hosted Photo Backup &amp; AI Search">
+  <meta property="og:description" content="Personal photo and video backup on your own hardware with local AI search, face recognition, and encrypted P2P storage. Zero cloud subscription.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://www.openreminisce.org/">
+  <meta property="og:image" content="https://www.openreminisce.org/logo.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/nav.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+    <div class="header-inner">
+      <a class="site-logo" href="/">
+        <img src="/logo.svg" alt="" width="32" height="32">
+        <span>Reminisce</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <button
+          class="menu-button"
+          type="button"
+          popovertarget="site-menu"
+          popovertargetaction="toggle"
+          aria-controls="site-menu"
+        >
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+          <span>Menu</span>
+        </button>
+
+        <ul id="site-menu" class="site-menu" popover="auto">
+          <li><a href="/" aria-current="page">Home</a></li>
+          <li><a href="/#features">Features</a></li>
+          <li><a href="/#quickstart">Quick Start</a></li>
+          <li><a href="/#android">Android</a></li>
+          <li><a href="/privacy">Privacy</a></li>
+          <li><a href="https://github.com/lubod/reminisce">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-content">
+        <span class="hero-badge">Open Source &middot; AGPL v3</span>
+        <h1 id="main-content" tabindex="-1">Your photos, your hardware, private AI search.</h1>
+        <p class="hero-lead">
+          Back up photos and videos from your Android phone straight to your own server, then search by meaning, faces, places, and dates — with no cloud subscription and zero telemetry.
+        </p>
+        <div class="cta-group">
+          <a class="btn btn-primary" href="#quickstart">Quick Start</a>
+          <a class="btn btn-secondary" href="https://github.com/lubod/reminisce">View on GitHub</a>
+          <a class="btn btn-secondary" href="#android">Android App</a>
+        </div>
+        <ul class="trust-list">
+          <li>Zero Telemetry</li>
+          <li>Tailscale Ready</li>
+          <li>3/5 Erasure Coding</li>
+          <li>Local AI Models</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-header">
+          <h2>Built for private, long-term photo archiving</h2>
+          <p>Everything runs inside your own Docker stack and storage nodes — no third-party API keys or cloud accounts required.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <h3>AI Semantic Search</h3>
+            <p>Powered by local SigLIP2 embeddings stored in PostgreSQL with pgvector. Search naturally for “beach sunset”, “birthday cake”, or “mountain hike”.</p>
+          </article>
+
+          <article class="feature-card">
+            <h3>Descriptions &amp; Faces</h3>
+            <p>SmolVLM generates searchable descriptions for every photo, while InsightFace clusters faces into people you can name and filter locally.</p>
+          </article>
+
+          <article class="feature-card">
+            <h3>Encrypted P2P Backup</h3>
+            <p>Media and daily database dumps are encrypted with ChaCha20-Poly1305 (Argon2id key wrapping), split with 3/5 Reed-Solomon erasure coding, and synced over LAN or Tailscale.</p>
+          </article>
+
+          <article class="feature-card">
+            <h3>Android Auto-Backup</h3>
+            <p>Native Kotlin app with background WorkManager uploads, cross-device BLAKE3 deduplication, QR pairing, and TOFU SHA-256 certificate pinning.</p>
+          </article>
+
+          <article class="feature-card">
+            <h3>Offline Location Tagging</h3>
+            <p>GPS coordinates are reverse-geocoded against a self-hosted PostGIS database — no external geocoding service ever sees where you took a photo.</p>
+          </article>
+
+          <article class="feature-card">
+            <h3>100% Open Source</h3>
+            <p>Licensed under GNU AGPL v3. No ads, no trackers, no proprietary lock-in — your original files stay in clean, browsable directories on disk.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="quickstart">
+      <div class="container">
+        <div class="section-header">
+          <h2>Architecture &amp; Quick Start</h2>
+          <p>Deploy the full stack with Docker Compose in minutes. Keep it private behind Tailscale or your local network.</p>
+        </div>
+
+        <div class="split-grid">
+          <figure class="code-figure">
+            <div class="code-header">
+              <figcaption id="arch-caption">System architecture</figcaption>
+            </div>
+            <pre role="region" aria-labelledby="arch-caption" tabindex="0"><code>Android / Web Client
+        |
+        v  (HTTPS / TOFU TLS pin)
+Reminisce API (Rust / Actix-web)
+  |-- PostgreSQL + pgvector + PostGIS
+  |-- AI Service (Python / Flask)
+  |     |-- SigLIP2 embeddings
+  |     |-- SmolVLM-500M descriptions
+  |     +-- InsightFace clustering
+  +-- np2pd storage nodes
+        (QUIC / ChaCha20-Poly1305 / 3-of-5 EC)</code></pre>
+          </figure>
+
+          <figure class="code-figure">
+            <div class="code-header">
+              <figcaption id="quickstart-code-label">Deploy with Docker Compose</figcaption>
+              <button class="copy-button" type="button" data-copy-target="quickstart-code">Copy commands</button>
+            </div>
+            <pre role="region" aria-labelledby="quickstart-code-label" tabindex="0"><code id="quickstart-code">git clone https://github.com/lubod/reminisce.git
+cd reminisce
+cp config-fullstack.yaml.example config-fullstack.yaml
+# Set api_secret_key (openssl rand -base64 32)
+docker compose up -d</code></pre>
+            <span id="copy-status" class="visually-hidden" aria-live="polite"></span>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="android">
+      <div class="container">
+        <div class="android-card">
+          <div>
+            <h2>Reminisce for Android</h2>
+            <p>
+              Pair with your server by scanning a QR code, upload photos and videos automatically in the background, and browse your entire library with AI search, maps, and metadata inspection.
+            </p>
+            <div class="cta-group cta-group-start">
+              <a class="btn btn-primary" href="https://github.com/lubod/reminisce/releases">GitHub Releases (APK)</a>
+              <a class="btn btn-secondary" href="/privacy">Privacy Policy</a>
+            </div>
+          </div>
+
+          <ul class="android-meta">
+            <li><strong>Package ID:</strong> <code>org.openreminisce.app</code></li>
+            <li><strong>Requirement:</strong> Android 8.0+ (API 26+)</li>
+            <li><strong>Security:</strong> HTTPS default, TOFU SHA-256 pinning for LAN &amp; Tailscale</li>
+            <li><strong>Data control:</strong> <a href="/account-deletion">Account &amp; data deletion guide</a></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>&copy; 2026 Reminisce &middot; GNU AGPL v3.0</p>
+      <nav aria-label="Footer">
+        <ul class="footer-links">
+          <li><a href="https://github.com/lubod/reminisce">GitHub</a></li>
+          <li><a href="https://github.com/lubod/reminisce/blob/master/docs/architecture.md">Architecture</a></li>
+          <li><a href="https://github.com/lubod/reminisce/blob/master/docs/deployment.md">Deployment</a></li>
+          <li><a href="/privacy">Privacy Policy</a></li>
+          <li><a href="/account-deletion">Account Deletion</a></li>
+          <li><a href="mailto:lubo.drobny@gmail.com">Support</a></li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

@@ -36,14 +36,19 @@ fun AppCompatActivity.maybePromptBatteryOptimization() {
         .setMessage(getString(R.string.battery_prompt_message))
         .setPositiveButton(getString(R.string.battery_prompt_allow)) { _, _ ->
             try {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                        Uri.parse("package:$packageName")
-                    )
-                )
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             } catch (e: Exception) {
-                Log.w(TAG, "Battery optimization settings unavailable", e)
+                Log.w(TAG, "Battery optimization settings unavailable, opening app settings", e)
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", packageName, null)
+                        )
+                    )
+                } catch (inner: Exception) {
+                    Log.w(TAG, "App settings unavailable", inner)
+                }
             }
         }
         .setNegativeButton(getString(R.string.battery_prompt_later), null)

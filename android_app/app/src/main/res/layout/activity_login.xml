@@ -4,6 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fillViewport="true"
+    android:fitsSystemWindows="true"
     android:background="?android:attr/colorBackground">
 
     <LinearLayout
@@ -47,7 +48,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
                 android:hint="Server URL"
-                app:helperText="e.g. http://100.x.x.x:8080"
+                app:helperText="e.g. https://100.x.x.x:28443"
                 app:startIconDrawable="@android:drawable/ic_menu_compass"
                 app:endIconMode="dropdown_menu"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">

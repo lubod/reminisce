@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Account &amp; Data Deletion | Reminisce</title>
+  <meta name="description" content="How to delete your Reminisce account, cached data, and backed-up photos and videos from your Android device and self-hosted server.">
+  <link rel="canonical" href="https://www.openreminisce.org/account-deletion">
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/nav.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+    <div class="header-inner">
+      <a class="site-logo" href="/">
+        <img src="/logo.svg" alt="" width="32" height="32">
+        <span>Reminisce</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <button
+          class="menu-button"
+          type="button"
+          popovertarget="site-menu"
+          popovertargetaction="toggle"
+          aria-controls="site-menu"
+        >
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+          <span>Menu</span>
+        </button>
+
+        <ul id="site-menu" class="site-menu" popover="auto">
+          <li><a href="/">Home</a></li>
+          <li><a href="/#features">Features</a></li>
+          <li><a href="/#quickstart">Quick Start</a></li>
+          <li><a href="/#android">Android</a></li>
+          <li><a href="/privacy">Privacy</a></li>
+          <li><a href="https://github.com/lubod/reminisce">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <article class="container prose">
+      <h1 id="main-content" tabindex="-1">Account &amp; Data Deletion</h1>
+      <p class="updated">App package: <code>org.openreminisce.app</code></p>
+
+      <div class="callout">
+        <p><strong>Self-hosted architecture:</strong> The Reminisce developer does not host user accounts or store copies of your photos and videos. Every account lives strictly on the self-hosted Reminisce server configured by you or your server administrator.</p>
+      </div>
+
+      <h2>1. Delete Data on Your Android Device</h2>
+      <p>To remove your session tokens, server settings, local hash cache, and debug logs from your phone:</p>
+      <ol>
+        <li>Open Reminisce, tap the overflow menu (<code>&#8942;</code>), and select <strong>Clear Hash Cache</strong> if you only want to reset the local scan cache.</li>
+        <li>Tap <strong>Logout</strong> to revoke your active refresh token on the server and clear stored credentials.</li>
+        <li>To wipe every local preference, pinned certificate, and log file, open Android <strong>Settings &rarr; Apps &rarr; Reminisce &rarr; Storage &rarr; Clear storage</strong> (or uninstall the app).</li>
+      </ol>
+      <p>Clearing app storage or uninstalling Reminisce never deletes your original camera-roll photos on your phone.</p>
+
+      <h2>2. Delete Your Account &amp; Backed-Up Media on Your Server</h2>
+      <p>If you administer your own Reminisce server (or want to ask your server administrator to delete your account):</p>
+      <ol>
+        <li><strong>Delete media:</strong> Select and delete photos or videos from the web or Android gallery, then empty the <strong>Trash</strong> so files are permanently removed from disk.</li>
+        <li><strong>Delete the user account:</strong> In your self-hosted PostgreSQL database (<code>reminisce_db</code>), remove the user row from the <code>users</code> table (or disable/delete it via your server admin process). Removing the user revokes associated tokens and removes database references.</li>
+        <li><strong>Storage nodes (P2P backup):</strong> Unreferenced encrypted shards belonging to deleted media are automatically pruned by the Reminisce P2P Audit Worker. Historical database snapshots rotate out according to your configured <code>db_backup_retention_count</code> (default 7 days; immediately removable by deleting old snapshots from <code>db_backups</code> and running cleanup).</li>
+      </ol>
+
+      <h2>3. Need Assistance?</h2>
+      <p>If you have questions about deleting data or you are using a test/demo server managed by the developer, email <a href="mailto:lubo.drobny@gmail.com">lubo.drobny@gmail.com</a> with your username and server address, and we will remove the account and associated data promptly.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>&copy; 2026 Reminisce &middot; GNU AGPL v3.0</p>
+      <nav aria-label="Footer">
+        <ul class="footer-links">
+          <li><a href="https://github.com/lubod/reminisce">GitHub</a></li>
+          <li><a href="/privacy">Privacy Policy</a></li>
+          <li><a href="/account-deletion">Account Deletion</a></li>
+          <li><a href="mailto:lubo.drobny@gmail.com">Support</a></li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

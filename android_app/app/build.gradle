@@ -13,14 +13,14 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace 'org.openreminisce.app'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId "org.openreminisce.app"
-        minSdk 24
-        targetSdk 35
-        versionCode 12
-        versionName "1.11"
+        minSdk 26
+        targetSdk 36
+        versionCode 13
+        versionName "1.12"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -39,6 +39,7 @@ android {
     buildTypes {
         release {
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (keystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
@@ -100,7 +101,7 @@ dependencies {
     implementation 'androidx.sqlite:sqlite-ktx:2.4.0'
     
     // For background services
-    implementation 'androidx.work:work-runtime-ktx:2.9.0'
+    implementation 'androidx.work:work-runtime-ktx:2.10.0'
     
     // For local notifications
     implementation 'androidx.core:core:1.12.0'
@@ -116,7 +117,7 @@ dependencies {
     implementation 'androidx.media3:media3-datasource-okhttp:1.3.1'
     
     // For secure storage
-    implementation 'androidx.security:security-crypto:1.1.0-alpha06'
+    implementation 'androidx.security:security-crypto:1.1.0'
     
     // For card view
     implementation 'androidx.cardview:cardview:1.0.0'

@@ -25,7 +25,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
- * Shared WorkManager-backed backup lifecycle coordinator used by MainActivity and WebGalleryActivity.
+ * Shared WorkManager-backed backup lifecycle coordinator used by MainActivity.
  * Eliminates the redundant foreground service + broadcast proxy while preserving progress UI across rotations.
  */
 class BackupController(

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Privacy Policy | Reminisce</title>
+  <meta name="description" content="Privacy Policy for the Reminisce Android application and self-hosted software. Zero developer data collection, zero ads, zero telemetry.">
+  <link rel="canonical" href="https://www.openreminisce.org/privacy">
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/nav.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+    <div class="header-inner">
+      <a class="site-logo" href="/">
+        <img src="/logo.svg" alt="" width="32" height="32">
+        <span>Reminisce</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <button
+          class="menu-button"
+          type="button"
+          popovertarget="site-menu"
+          popovertargetaction="toggle"
+          aria-controls="site-menu"
+        >
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+          <span>Menu</span>
+        </button>
+
+        <ul id="site-menu" class="site-menu" popover="auto">
+          <li><a href="/">Home</a></li>
+          <li><a href="/#features">Features</a></li>
+          <li><a href="/#quickstart">Quick Start</a></li>
+          <li><a href="/#android">Android</a></li>
+          <li><a href="/privacy" aria-current="page">Privacy</a></li>
+          <li><a href="https://github.com/lubod/reminisce">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <article class="container prose">
+      <h1 id="main-content" tabindex="-1">Privacy Policy</h1>
+      <p class="updated">Effective date: December 27, 2026 &middot; App package: <code>org.openreminisce.app</code></p>
+
+      <div class="callout">
+        <p><strong>Short version:</strong> Reminisce is 100% self-hosted open-source software. The developer operates no central servers, collects no personal data, displays no ads, and embeds no analytics or crash-tracking SDKs. Your photos, videos, and account credentials only ever travel between your device and the server you choose to connect to.</p>
+      </div>
+
+      <h2>1. Data We Collect</h2>
+      <p><strong>The developer collects zero personal data.</strong> The Reminisce Android app does not send any usage telemetry, device identifiers, diagnostics, or media to the developer or any third party.</p>
+
+      <h2>2. Data Sent to Your Own Self-Hosted Server</h2>
+      <p>When you configure your own Reminisce server URL (for example over your home LAN or Tailscale VPN), the app transmits the following data exclusively to that server:</p>
+      <ul>
+        <li><strong>Photos and videos</strong> you back up from your device library.</li>
+        <li><strong>Media metadata</strong> such as file names, timestamps, dimensions, orientation, and EXIF/GPS location data (if present in your photos and permitted by Android).</li>
+        <li><strong>Account credentials and session tokens</strong> (username, password during sign-in/setup, and rotating JWT/refresh tokens) used to authenticate against your server.</li>
+        <li><strong>Device identifier</strong> generated locally on your device so your server can deduplicate uploads across multiple phones.</li>
+      </ul>
+      <p>How your server stores, processes (for example, local AI search/descriptions and offline reverse geocoding), backs up, or shares this data is controlled entirely by you and your server administrator.</p>
+
+      <h2>3. Android Permissions</h2>
+      <div class="table-wrap">
+        <table>
+          <caption>Permissions requested by Reminisce for Android</caption>
+          <thead>
+            <tr>
+              <th scope="col">Permission</th>
+              <th scope="col">Purpose</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>READ_MEDIA_IMAGES</code> / <code>READ_MEDIA_VIDEO</code> (and <code>READ_EXTERNAL_STORAGE</code> on Android 8–12L)</td>
+              <td>Required for the app's core function: reading your photo and video library to back up media to your self-hosted server and display your local gallery.</td>
+            </tr>
+            <tr>
+              <td><code>ACCESS_MEDIA_LOCATION</code></td>
+              <td>Preserves original GPS coordinates embedded in your photo EXIF metadata when uploading to your server.</td>
+            </tr>
+            <tr>
+              <td><code>CAMERA</code></td>
+              <td>Optional. Used only when you tap “Scan QR” to import your server address and TLS certificate fingerprint.</td>
+            </tr>
+            <tr>
+              <td><code>INTERNET</code> / <code>ACCESS_NETWORK_STATE</code></td>
+              <td>Connects to your configured Reminisce server and checks network connectivity before uploading.</td>
+            </tr>
+            <tr>
+              <td><code>FOREGROUND_SERVICE</code> / <code>FOREGROUND_SERVICE_DATA_SYNC</code></td>
+              <td>Allows reliable background media uploads with a visible progress notification.</td>
+            </tr>
+            <tr>
+              <td><code>POST_NOTIFICATIONS</code></td>
+              <td>Displays upload progress and completion notifications on Android 13+.</td>
+            </tr>
+            <tr>
+              <td><code>WAKE_LOCK</code></td>
+              <td>Keeps uploads running smoothly while WorkManager transfers active media batches.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>4. On-Device Storage &amp; Security</h2>
+      <ul>
+        <li><strong>Encrypted credentials:</strong> Tokens and pinned server certificate fingerprints are stored in Android Keystore-backed encrypted preferences (<code>secure_prefs.xml</code>), which are explicitly excluded from Android cloud backup and device-to-device transfer rules.</li>
+        <li><strong>Local hash cache:</strong> An on-device SQLite database caches BLAKE3 hashes of scanned files so previously backed-up media is skipped efficiently without re-uploading.</li>
+        <li><strong>Transport security:</strong> Cleartext HTTP is disabled by default (except localhost/emulator addresses). For public domains, standard Android system CA verification is strictly enforced. For private LAN and Tailscale self-signed certificates, the app uses Trust-On-First-Use (TOFU) SHA-256 certificate pinning and alerts you if a server certificate changes.</li>
+        <li><strong>Debug logs:</strong> Debug and crash logs stay strictly on your device unless you explicitly tap “Share Debug Logs” and choose where to send them.</li>
+      </ul>
+
+      <h2>5. Data Retention &amp; Deletion</h2>
+      <p>Because the developer does not store your data, you have full control over retention and deletion at any time. See our <a href="/account-deletion">Account &amp; Data Deletion Guide</a> for step-by-step instructions on removing both local app data and server-side accounts or backups.</p>
+
+      <h2>6. Children's Privacy</h2>
+      <p>The Reminisce app does not knowingly collect any personal information from anyone, including children under the age of 13.</p>
+
+      <h2>7. Changes to This Policy</h2>
+      <p>If we update this Privacy Policy, we will post the revised version on this page and update the effective date above.</p>
+
+      <h2>8. Contact</h2>
+      <p>If you have questions about this Privacy Policy or the Reminisce app, contact the developer at <a href="mailto:lubo.drobny@gmail.com">lubo.drobny@gmail.com</a> or open an issue on <a href="https://github.com/lubod/reminisce">GitHub</a>.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>&copy; 2026 Reminisce &middot; GNU AGPL v3.0</p>
+      <nav aria-label="Footer">
+        <ul class="footer-links">
+          <li><a href="https://github.com/lubod/reminisce">GitHub</a></li>
+          <li><a href="/privacy">Privacy Policy</a></li>
+          <li><a href="/account-deletion">Account Deletion</a></li>
+          <li><a href="mailto:lubo.drobny@gmail.com">Support</a></li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

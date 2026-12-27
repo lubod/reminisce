@@ -56,7 +56,7 @@ class QRScannerActivity : AppCompatActivity() {
         options.setDesiredBarcodeFormats(ScanOptions.QR_CODE)
         options.setPrompt("Scan Reminisce QR code")
         options.setBeepEnabled(false)
-        options.setOrientationLocked(true)
+        options.setOrientationLocked(false)
         options.setCaptureActivity(CustomScannerActivity::class.java)
         barcodeLauncher.launch(options)
     }
