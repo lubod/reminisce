@@ -26,15 +26,14 @@ dig +short www.openreminisce.org A
 
 The site runs as the `openreminisce-site` container behind the existing `traefik:v3.6` reverse proxy in `~/docker-compose.yml`, which automatically provisions and renews the Let's Encrypt TLS certificate (once DNS points to `<VPS_PUBLIC_IP>`) and redirects `http://` + `https://openreminisce.org` → `https://www.openreminisce.org`.
 
-To update the live site after editing `site/`:
+To update the live site after editing `site/`, the maintainer runs this on the development machine:
 
 ```bash
-rsync -avz --delete \
-  --exclude 'README.md' --exclude 'nginx.conf' --exclude 'nginx.conf.example' \
-  site/ <vps-host>:/home/ubuntu/openreminisce/html/
-scp site/nginx.conf <vps-host>:/home/ubuntu/openreminisce/nginx.conf
-ssh <vps-host> 'docker exec openreminisce-site nginx -s reload'
+release openreminisce              # send the files over SSH and check the live page
+release openreminisce --rollback   # back to the previous version
 ```
+
+It sends the public files from `site/` to `/home/ubuntu/openreminisce/html/` on `<vps-host>` and `nginx.conf` next to them. Nginx tests the config before it is loaded, and the previous files come back when something is wrong. `README.md` and `nginx.conf.example` are never published.
 
 *(A standalone host-Nginx alternative is kept in `nginx.conf.example`.)*
 
