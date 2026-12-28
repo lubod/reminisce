@@ -8,24 +8,13 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
-      path: "path-browserify",
-      // Stub out Node.js-specific OpenTelemetry files
-      "@opentelemetry/instrumentation/build/esm/platform/node": path.resolve(__dirname, "./src/stubs/otel-node-stub.ts"),
-      "@opentelemetry/instrumentation/build/esm/instrumentationNodeModuleFile": path.resolve(__dirname, "./src/stubs/otel-node-stub.ts"),
     },
     conditions: ['browser', 'module', 'import', 'default'],
   },
   optimizeDeps: {
-    exclude: [
-      '@opentelemetry/instrumentation/platform/node',
-      '@opentelemetry/instrumentation-user-interaction',
-    ],
     esbuildOptions: {
       define: {
         global: 'globalThis',
-      },
-      alias: {
-        path: 'path-browserify',
       },
     },
   },

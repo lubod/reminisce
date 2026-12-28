@@ -453,7 +453,7 @@ pub static DUPLICATE_CHECKED_IMAGES: Lazy<IntGauge> = Lazy::new(|| {
 
 /// Force-register every Lazy metric so they appear in /metrics at 0 from startup.
 /// Without this, counters and histograms only appear after their first increment,
-/// which causes Grafana dashboards to show "no data" instead of 0.
+/// which causes charts and metric scrapers to show "no data" instead of 0.
 pub fn init_metrics() {
     Lazy::force(&USER_REGISTRATIONS_TOTAL);
     Lazy::force(&USER_LOGINS_TOTAL);

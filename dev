@@ -105,7 +105,6 @@ function show_help {
     echo "  up, start              Start infra containers (DBs, AI, Nginx)"
     echo "  down, stop             Stop ALL containers and projects"
     echo "  recreate [svc...]      Force recreate infra containers"
-    echo "  start-obs              Phased out: observability is in-app (/system page)"
     echo "  ps                     Show status of all containers"
     echo "  logs [svc...]          Follow logs"
     echo ""
@@ -276,9 +275,6 @@ case "$COMMAND" in
     restore)
         [ -z "${1:-""}" ] && error "Usage: ./dev restore <backup_file>"
         RUST_LOG=info cargo run --bin reminisce -- restore "$DEV_CONFIG" "$1"
-        ;;
-    start-obs)
-        info "Observability is now built into the app — open the /system page in the client (no Grafana/Prometheus/Loki stack)."
         ;;
     install-hooks)
         info "Installing git hooks (core.hooksPath → githooks)..."

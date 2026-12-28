@@ -134,7 +134,7 @@ impl RootSpanBuilder for CustomRootSpanBuilder {
         let host = request.connection_info().host().to_string();
         let client_ip = request.connection_info().realip_remote_addr().map(|s| s.to_string());
         let user_agent = request.headers().get(header::USER_AGENT).and_then(|h| h.to_str().ok()).unwrap_or("");
-        // Path only (no query string): query params must never reach logs/OTLP.
+        // Path only (no query string): query params must never reach logs.
         let target = request.path().to_string();
         let request_id = uuid::Uuid::new_v4().to_string();
 

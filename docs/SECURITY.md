@@ -29,7 +29,7 @@ operational defaults you should not undo.
 - The `?token=` query-parameter auth path has been **removed** (dead legacy that leaked
   JWTs into logs/referrers).
 - HTTP request tracing logs **path only** (no query string), so parameters never reach
-  logs/OTLP.
+  logs.
 - **Rate limiting** buckets by the real client IP: proxy headers (`X-Forwarded-For`,
   `X-Real-IP`) are only trusted when the direct peer is loopback/private, and the
   proxy-appended (last) XFF entry is used — a client cannot rotate its IP header to
@@ -54,8 +54,7 @@ operational defaults you should not undo.
 - **Migrations fail fast.** A failed versioned migration is never recorded as applied
   and the server exits instead of starting on an inconsistent schema.
 - **Observability is in-app and admin-gated.** Live metrics, rolling time-series charts,
-  alerts, and error logs are served via the in-app `/system` dashboard (legacy external
-  Grafana/Prometheus/Alloy/Loki configs are archived under `observability/legacy/`).
+  alerts, and error logs are served via the in-app `/system` dashboard.
 - Dev DB/AI ports bind to loopback (tests/backend still reach them via localhost).
 - The deploy pipeline runs a **secret scan** over tracked files (JWTs, private keys,
   `AKIA*`, placeholder secrets) and refuses to ship if any are found.

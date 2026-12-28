@@ -5,15 +5,14 @@ Core application code for the Reminisce React client including boot orchestratio
 
 ## Architecture & Boot Flow
 ```
-main.tsx ──▶ telemetry.ts (OpenTelemetry initialization)
-    └──▶ App.tsx ──▶ RootStore Context Provider
-             └──▶ authStore.initialize() (verify JWT token)
-                      └──▶ React Router
-                               ├── /login ──▶ LoginForm
-                               └── /*     ──▶ ProtectedRoute ──▶ Layout & Dashboard
+main.tsx ──▶ App.tsx ──▶ RootStore Context Provider
+                 └──▶ authStore.initialize() (verify JWT token)
+                          └──▶ React Router
+                                   ├── /login ──▶ LoginForm
+                                   └── /*     ──▶ ProtectedRoute ──▶ Layout & Dashboard
 ```
 
-1. **Bootstrap**: `main.tsx` conditionally dynamic-imports `telemetry.ts` only when `VITE_ENABLE_OTEL === 'true'` (keeping default production bundles slim) before rendering `App.tsx`.
+1. **Bootstrap**: `main.tsx` mounts `App.tsx` directly into `#root`.
 2. **State Context**: `App.tsx` wraps the UI tree in `StoreContext.Provider` supplying the `RootStore` instance accessible via `useStore()`.
 3. **Authentication**: `authStore.initialize()` validates the backend session. Because the session is an `HttpOnly` cookie (not a `localStorage` JWT), re-authentication on page reload goes through the cookie-authenticated `GET /auth/me`.
 4. **Routing**: `ProtectedRoute` gates authenticated routes, rendering `Layout.tsx` with sidebar navigation.

@@ -25,7 +25,6 @@ export default defineConfig({
         'src/stores/RootStore.ts',
         'src/stubs/**',
         'src/types/**',
-        'src/telemetry.ts',
         'src/main.tsx',
       ],
     },

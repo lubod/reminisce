@@ -61,8 +61,7 @@ Copy `.env.example` to `.env` (set `POSTGRES_PASSWORD` and `API_SECRET_KEY`) and
 | `cors_allowed_origins` | No | Extra CORS origins beyond same-origin. Empty = same-origin only (the SPA behind nginx never needs more) |
 | `rate_limit_trusted_proxies` | No | Peer IPs whose `X-Real-IP`/`X-Forwarded-For` may override the rate-limit key (your nginx host). Loopback is always trusted; RFC1918 is **not** implicitly trusted |
 | `db_pool_max_size` / `db_pool_min_size` | No | Per-pool connection budget (defaults 50/10; three pools exist — keep total under Postgres `max_connections`). Note: deadpool grows lazily to max; min is informational |
-| `otlp_endpoint` | No | OpenTelemetry OTLP gRPC endpoint for distributed tracing |
-| `environment` | No | Label for tracing spans (`production`, `dev`) |
+| `environment` | No | Deployment environment label (`production`, `dev`) |
 
 ### Backups
 
@@ -123,9 +122,6 @@ Observability is built directly into the admin **in-app `/system` dashboard** (l
 |-----------|----------|--------|
 | Reminisce API | `GET /metrics` | Prometheus text |
 | AI service | `GET /metrics` | Prometheus text |
-| Traces | → `otlp_endpoint` | OTLP gRPC (optional, bring your own backend) |
-
-Legacy external Grafana/Prometheus/Loki/Alloy configurations are archived in `observability/legacy/`.
 
 Key metrics: `user_registrations_total`, `user_logins_total`, `user_login_failures_total`, `api_http_requests_total`, `api_http_request_duration_seconds`.
 
