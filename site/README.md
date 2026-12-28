@@ -29,11 +29,11 @@ The site runs as the `openreminisce-site` container behind the existing `traefik
 To update the live site after editing `site/`, the maintainer runs this on the development machine:
 
 ```bash
-release openreminisce              # send the files over SSH and check the live page
-release openreminisce --rollback   # back to the previous version
+release openreminisce            # send the files over SSH, they wait there for approval
+release openreminisce --status   # what is live and what is waiting
 ```
 
-It sends the public files from `site/` to `/home/ubuntu/openreminisce/html/` on `<vps-host>` and `nginx.conf` next to them. Nginx tests the config before it is loaded, and the previous files come back when something is wrong. `README.md` and `nginx.conf.example` are never published.
+and approves them on `<vps-host>` with `approve openreminisce` (`--rollback` returns to the previous version). It puts the public files from `site/` to `/home/ubuntu/openreminisce/html/` on `<vps-host>` and `nginx.conf` next to them. Nginx tests the config before it is loaded, and the previous files come back when something is wrong. `README.md` and `nginx.conf.example` are never published.
 
 *(A standalone host-Nginx alternative is kept in `nginx.conf.example`.)*
 
