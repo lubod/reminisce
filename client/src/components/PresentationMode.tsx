@@ -5,7 +5,15 @@ import type { MediaItem } from "../stores/MediaStore";
 import { Maximize2, Minimize2, Star, Tag, Settings, X, Play, Pause, Info, Timer, ZoomIn } from "lucide-react";
 import { logger } from "../utils/logger";
 
-export type ZoomSpeed = 'off' | 'slow' | 'normal' | 'fast';
+export type ZoomSpeed = 'off' | 'slow' | 'normal' | 'fast' | 'super-fast';
+
+const ZOOM_SPEED_OPTIONS: { value: ZoomSpeed; label: string }[] = [
+    { value: 'off', label: 'Off' },
+    { value: 'slow', label: 'Slow' },
+    { value: 'normal', label: 'Normal' },
+    { value: 'fast', label: 'Fast' },
+    { value: 'super-fast', label: 'Super Fast' },
+];
 
 export const PresentationMode = observer(() => {
     const { mediaStore, uiStore, labelStore } = useStore();
@@ -39,7 +47,7 @@ export const PresentationMode = observer(() => {
     const [zoomSpeed, setZoomSpeed] = useState<ZoomSpeed>(() => {
         try {
             const saved = JSON.parse(localStorage.getItem("present.zoomSpeed") ?? '"normal"');
-            if (['off', 'slow', 'normal', 'fast'].includes(saved)) {
+            if (['off', 'slow', 'normal', 'fast', 'super-fast'].includes(saved)) {
                 return saved as ZoomSpeed;
             }
             return 'normal';
@@ -53,7 +61,7 @@ export const PresentationMode = observer(() => {
     const [isPaused, setIsPaused] = useState(false);
     const [showSettings, setShowSettings] = useState(false);
     
-    const settingsRef = useRef<HTMLDivElement>(null);
+    const settingsDialogRef = useRef<HTMLDialogElement>(null);
     const settingsBtnRef = useRef<HTMLButtonElement>(null);
     const showTimeRef = useRef(showTime);
     showTimeRef.current = showTime;
@@ -196,22 +204,65 @@ export const PresentationMode = observer(() => {
         }
     };
 
-    // Close settings on click outside (excluding settings toggle button)
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            const target = event.target as Node;
-            if (
-                settingsRef.current && 
-                !settingsRef.current.contains(target) &&
-                !settingsBtnRef.current?.contains(target)
-            ) {
-                setShowSettings(false);
-            }
-        };
-        if (showSettings) {
-            document.addEventListener("mousedown", handleClickOutside);
+    const closeSettings = useCallback(() => {
+        const dialog = settingsDialogRef.current;
+        if (dialog?.open && typeof dialog.close === 'function') {
+            dialog.close();
+        } else {
+            setShowSettings(false);
         }
-        return () => document.removeEventListener("mousedown", handleClickOutside);
+    }, []);
+
+    // Open/close native <dialog> modal with Esc and light-dismiss support (plus Safari fallback)
+    useEffect(() => {
+        if (!showSettings) return;
+        const dialog = settingsDialogRef.current;
+        if (!dialog) return;
+
+        if (!dialog.open) {
+            if (typeof dialog.showModal === 'function') {
+                dialog.showModal();
+            } else {
+                dialog.setAttribute('open', '');
+            }
+        }
+
+        const handleClose = () => {
+            setShowSettings(false);
+        };
+        dialog.addEventListener('close', handleClose);
+
+        let cleanupFallback: (() => void) | undefined;
+        if (!('closedBy' in HTMLDialogElement.prototype)) {
+            const isOutside = (e: PointerEvent) => {
+                const r = dialog.getBoundingClientRect();
+                return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+            };
+            let pressedOutside = false;
+            const handlePointerDown = (e: PointerEvent) => {
+                pressedOutside = isOutside(e);
+            };
+            const handlePointerUp = (e: PointerEvent) => {
+                if (pressedOutside && isOutside(e)) {
+                    if (typeof dialog.close === 'function') {
+                        dialog.close();
+                    } else {
+                        setShowSettings(false);
+                    }
+                }
+            };
+            dialog.addEventListener('pointerdown', handlePointerDown);
+            dialog.addEventListener('pointerup', handlePointerUp);
+            cleanupFallback = () => {
+                dialog.removeEventListener('pointerdown', handlePointerDown);
+                dialog.removeEventListener('pointerup', handlePointerUp);
+            };
+        }
+
+        return () => {
+            dialog.removeEventListener('close', handleClose);
+            cleanupFallback?.();
+        };
     }, [showSettings]);
 
     // Listen for fullscreen change (e.g. Esc key)
@@ -231,41 +282,325 @@ export const PresentationMode = observer(() => {
         if (zoomSpeed === 'fast') {
             return zoomDirection === 'in' ? 'animate-zoom-in-fast' : 'animate-zoom-out-fast';
         }
+        if (zoomSpeed === 'super-fast') {
+            return zoomDirection === 'in' ? 'animate-zoom-in-super-fast' : 'animate-zoom-out-super-fast';
+        }
         return zoomDirection === 'in' ? 'animate-zoom-in-normal' : 'animate-zoom-out-normal';
     };
 
-    if (error) {
+    const settingsModal = showSettings && (() => {
+        const searchLower = labelSearch.toLowerCase();
+        const selectedFiltered = labelStore.labels
+            .filter(l => selectedLabelIds.includes(l.id))
+            .filter(l => l.name.toLowerCase().includes(searchLower));
+        const unselectedFiltered = labelStore.labels
+            .filter(l => !selectedLabelIds.includes(l.id))
+            .filter(l => l.name.toLowerCase().includes(searchLower));
+        const hasMatches = selectedFiltered.length > 0 || unselectedFiltered.length > 0;
+
         return (
-            <div className="flex flex-col items-center justify-center h-[80vh] text-gray-400 text-center bg-gray-900 rounded-lg border border-gray-800">
-                <div className="max-w-md p-8">
-                    <p className="text-xl font-bold text-gray-200 mb-4">No images found for these settings.</p>
-                    <p className="text-sm mb-8">Try adjusting your filters or upload some new photos.</p>
-                    
-                    <div className="flex flex-col gap-4">
-                        <button
-                            onClick={() => { setStarredOnly(false); setSelectedLabelIds([]); }}
-                            className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md transition-colors"
-                        >
-                            Clear All Filters
-                        </button>
+            <dialog
+                ref={settingsDialogRef}
+                aria-labelledby="present-settings-title"
+                {...({ closedby: "any" } as Record<string, string>)}
+                className="m-auto w-[96vw] max-w-[1400px] h-[92dvh] max-h-[92dvh] p-0 bg-gray-900/95 backdrop-blur-xl border border-gray-700/80 rounded-2xl shadow-2xl text-gray-100 open:flex flex-col overflow-hidden backdrop:bg-black/75 backdrop:backdrop-blur-sm"
+            >
+                {/* Modal Header */}
+                <div className="px-6 py-4 border-b border-gray-800 flex items-center justify-between shrink-0">
+                    <h1 id="present-settings-title" className="text-lg sm:text-xl font-bold text-gray-100 flex items-center gap-2.5">
+                        <Settings size={20} className="text-blue-400" />
+                        Presentation Settings
+                    </h1>
+                    <button
+                        type="button"
+                        onClick={closeSettings}
+                        aria-label="Close settings"
+                        className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition-colors"
+                    >
+                        <X size={22} />
+                    </button>
+                </div>
+
+                {/* Modal Body */}
+                <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden lg:grid lg:grid-cols-12">
+                    {/* Left Column: Playback & Display Controls */}
+                    <div className="lg:col-span-4 p-6 space-y-6 lg:overflow-y-auto lg:border-r lg:border-gray-800">
+                        {/* Slide Duration / Show Time */}
+                        <div className="space-y-2">
+                            <div className="flex items-center justify-between">
+                                <label className="text-sm font-medium text-gray-300 flex items-center gap-1.5">
+                                    <Timer size={14} className="text-blue-400" />
+                                    Slide Duration
+                                </label>
+                                <span className="text-sm font-bold font-mono text-blue-400">
+                                    {showTime}s
+                                </span>
+                            </div>
+                            <input
+                                type="range"
+                                min={3}
+                                max={Math.max(60, showTime)}
+                                step={1}
+                                value={showTime}
+                                aria-label="Slide Duration"
+                                onChange={(e) => setShowTime(Number(e.target.value))}
+                                className="w-full h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
+                            />
+                            <div className="flex justify-between gap-1.5 pt-1">
+                                {[5, 10, 15, 30, 60].map((seconds) => (
+                                    <button
+                                        key={seconds}
+                                        type="button"
+                                        onClick={() => setShowTime(seconds)}
+                                        className={`flex-1 py-1.5 text-xs rounded-md font-medium transition-colors ${
+                                            showTime === seconds
+                                                ? 'bg-blue-600 text-white font-bold'
+                                                : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-gray-200'
+                                        }`}
+                                    >
+                                        {seconds}s
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* Zoom Speed */}
+                        <div className="space-y-2">
+                            <label id="zoom-speed-label" className="text-sm font-medium text-gray-300 flex items-center gap-1.5">
+                                <ZoomIn size={14} className="text-blue-400" />
+                                Zoom Speed
+                            </label>
+                            <div
+                                role="radiogroup"
+                                aria-labelledby="zoom-speed-label"
+                                className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 bg-gray-800 p-1.5 rounded-lg border border-gray-700"
+                            >
+                                {ZOOM_SPEED_OPTIONS.map((option) => (
+                                    <button
+                                        key={option.value}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={zoomSpeed === option.value}
+                                        onClick={() => setZoomSpeed(option.value)}
+                                        className={`py-2 px-1 text-xs rounded-md font-medium leading-tight transition-all ${
+                                            zoomSpeed === option.value
+                                                ? 'bg-blue-600 text-white shadow-sm font-bold'
+                                                : 'text-gray-400 hover:text-white hover:bg-gray-700/50'
+                                        }`}
+                                    >
+                                        {option.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* Info Toggle */}
+                        <div>
+                            <label className="flex items-center justify-between cursor-pointer group">
+                                <span className="text-sm font-medium text-gray-300 group-hover:text-white transition-colors">Show Information</span>
+                                <div
+                                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${showInfo ? 'bg-indigo-600' : 'bg-gray-700'}`}
+                                    onClick={() => setShowInfo(!showInfo)}
+                                >
+                                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${showInfo ? 'translate-x-6' : 'translate-x-1'}`} />
+                                </div>
+                            </label>
+                        </div>
+
+                        {/* Starred Filter */}
+                        <div>
+                            <label className="flex items-center justify-between cursor-pointer group">
+                                <span className="text-sm font-medium text-gray-300 group-hover:text-white transition-colors">Only Starred Images</span>
+                                <div
+                                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${starredOnly ? 'bg-blue-600' : 'bg-gray-700'}`}
+                                    onClick={() => setStarredOnly(!starredOnly)}
+                                >
+                                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${starredOnly ? 'translate-x-6' : 'translate-x-1'}`} />
+                                </div>
+                            </label>
+                        </div>
+
+                        {/* Current View Status */}
+                        <div className="pt-4 border-t border-gray-800">
+                            <div className="flex items-center gap-2 text-[10px] text-gray-500 uppercase tracking-widest font-bold">
+                                Current View Status
+                            </div>
+                            <div className="mt-2.5 flex flex-wrap gap-2">
+                                <span className="px-2 py-1 rounded text-[10px] font-bold border bg-blue-900/20 border-blue-700/50 text-blue-400">
+                                    {showTime}S SLIDES
+                                </span>
+                                <span className="px-2 py-1 rounded text-[10px] font-bold border bg-purple-900/20 border-purple-700/50 text-purple-400 uppercase">
+                                    ZOOM: {zoomSpeed.replace('-', ' ')}
+                                </span>
+                                <span className={`px-2 py-1 rounded text-[10px] font-bold border ${starredOnly ? 'bg-yellow-900/20 border-yellow-700/50 text-yellow-500' : 'bg-gray-800 border-gray-700 text-gray-400'}`}>
+                                    {starredOnly ? 'STARRED ONLY' : 'ALL IMAGES'}
+                                </span>
+                                {selectedLabelIds.map(id => (
+                                    <span key={id} className="px-2 py-1 rounded text-[10px] font-bold border bg-blue-900/20 border-blue-700/50 text-blue-400 uppercase">
+                                        {labelStore.labels.find(l => l.id === id)?.name}
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Right Column: Spacious Label Picker */}
+                    <div className="lg:col-span-8 p-6 flex flex-col min-h-[45dvh] lg:min-h-0 lg:overflow-hidden">
+                        <div className="flex items-center justify-between gap-3 shrink-0">
+                            <label className="text-base font-semibold text-gray-200 flex items-center gap-2">
+                                <Tag size={16} className="text-blue-400" />
+                                Filter by Labels
+                                {selectedLabelIds.length > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-blue-600 text-xs font-bold text-white">
+                                        {selectedLabelIds.length}
+                                    </span>
+                                )}
+                                <span className="text-xs font-normal text-gray-500">
+                                    {labelStore.labels.length} total
+                                </span>
+                            </label>
+                            {selectedLabelIds.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedLabelIds([])}
+                                    className="text-xs font-medium text-gray-400 hover:text-white transition-colors"
+                                >
+                                    Clear
+                                </button>
+                            )}
+                        </div>
+
+                        {labelStore.labels.length === 0 ? (
+                            <p className="mt-4 text-sm text-gray-500 italic">No labels yet</p>
+                        ) : (
+                            <>
+                                <div className="relative mt-3 shrink-0">
+                                    <input
+                                        type="text"
+                                        placeholder="Search labels..."
+                                        value={labelSearch}
+                                        onChange={e => setLabelSearch(e.target.value)}
+                                        className="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 pr-10 text-base text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    />
+                                    {labelSearch && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setLabelSearch("")}
+                                            aria-label="Clear label search"
+                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-white hover:bg-gray-700 transition-colors"
+                                        >
+                                            <X size={16} />
+                                        </button>
+                                    )}
+                                </div>
+
+                                <div className="flex-1 min-h-0 overflow-y-auto pr-1 mt-3">
+                                    {hasMatches ? (
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5 content-start">
+                                            {/* Selected labels always on top */}
+                                            {selectedFiltered.map(label => (
+                                                <label
+                                                    key={label.id}
+                                                    title={label.name}
+                                                    className="flex items-center gap-3 cursor-pointer rounded-xl px-3.5 py-2.5 border bg-blue-900/25 border-blue-500/60 hover:bg-blue-900/35 transition-colors"
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={true}
+                                                        onChange={() => setSelectedLabelIds(prev => prev.filter(id => id !== label.id))}
+                                                        className="w-4 h-4 shrink-0 rounded text-blue-600 bg-gray-700 border-gray-500 focus:ring-blue-500"
+                                                    />
+                                                    <span className="text-sm sm:text-base text-blue-200 font-medium truncate">
+                                                        {label.name}
+                                                    </span>
+                                                </label>
+                                            ))}
+                                            {/* Unselected labels */}
+                                            {unselectedFiltered.map(label => (
+                                                <label
+                                                    key={label.id}
+                                                    title={label.name}
+                                                    className="flex items-center gap-3 cursor-pointer group rounded-xl px-3.5 py-2.5 border bg-gray-800/50 border-gray-700/70 hover:bg-gray-800 hover:border-gray-600 transition-colors"
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={false}
+                                                        onChange={() => setSelectedLabelIds(prev => [...prev, label.id])}
+                                                        className="w-4 h-4 shrink-0 rounded text-blue-600 bg-gray-700 border-gray-600 focus:ring-blue-500"
+                                                    />
+                                                    <span className="text-sm sm:text-base text-gray-200 group-hover:text-white transition-colors truncate">
+                                                        {label.name}
+                                                    </span>
+                                                </label>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <p className="text-sm text-gray-500 italic px-2 py-2">No labels match</p>
+                                    )}
+                                </div>
+                            </>
+                        )}
                     </div>
                 </div>
-            </div>
+
+                {/* Modal Footer */}
+                <div className="px-6 py-3.5 border-t border-gray-800 bg-gray-950/60 flex items-center justify-between shrink-0">
+                    <span className="text-xs sm:text-sm text-gray-400">
+                        {selectedLabelIds.length === 0
+                            ? 'Showing all labels'
+                            : `${selectedLabelIds.length} label${selectedLabelIds.length === 1 ? '' : 's'} selected`}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={closeSettings}
+                        className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-colors"
+                    >
+                        Done
+                    </button>
+                </div>
+            </dialog>
+        );
+    })();
+
+    if (error) {
+        return (
+            <>
+                <div className="flex flex-col items-center justify-center h-[80vh] text-gray-400 text-center bg-gray-900 rounded-lg border border-gray-800">
+                    <div className="max-w-md p-8">
+                        <p className="text-xl font-bold text-gray-200 mb-4">No images found for these settings.</p>
+                        <p className="text-sm mb-8">Try adjusting your filters or upload some new photos.</p>
+                        
+                        <div className="flex flex-col gap-4">
+                            <button
+                                onClick={() => { setStarredOnly(false); setSelectedLabelIds([]); }}
+                                className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md transition-colors"
+                            >
+                                Clear All Filters
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                {settingsModal}
+            </>
         );
     }
 
     if (!currentImage) {
         return (
-            <div className="flex items-center justify-center h-[80vh] text-gray-400 bg-gray-900 rounded-lg">
-                <div className="text-center">
-                    <p className="text-xl mb-2">Loading Presentation...</p>
-                    <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
+            <>
+                <div className="flex items-center justify-center h-[80vh] text-gray-400 bg-gray-900 rounded-lg">
+                    <div className="text-center">
+                        <p className="text-xl mb-2">Loading Presentation...</p>
+                        <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
+                    </div>
                 </div>
-            </div>
+                {settingsModal}
+            </>
         );
     }
 
     return (
+        <>
         <div className={`relative w-full overflow-hidden ${uiStore.isFullscreen ? 'h-screen fixed top-0 left-0 z-50 bg-black' : 'h-[calc(100vh-100px)] bg-gray-900 rounded-lg shadow-2xl border border-gray-800'}`}>
             
             {/* Image Display */}
@@ -384,223 +719,8 @@ export const PresentationMode = observer(() => {
                 </button>
             </div>
 
-            {/* Settings Dropdown */}
-            {showSettings && (
-                <div 
-                    ref={settingsRef}
-                    className="absolute top-20 right-6 w-80 bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl shadow-2xl p-6 z-[60] animate-in fade-in zoom-in-95 duration-200 max-h-[85vh] overflow-y-auto"
-                >
-                    <div className="flex justify-between items-center mb-6">
-                        <h3 className="font-bold text-gray-100 flex items-center gap-2">
-                            <Settings size={18} className="text-blue-400" />
-                            Presentation Settings
-                        </h3>
-                        <button onClick={() => setShowSettings(false)} className="text-gray-500 hover:text-white">
-                            <X size={20} />
-                        </button>
-                    </div>
-
-                    <div className="space-y-5">
-                        {/* Slide Duration / Show Time */}
-                        <div className="space-y-2">
-                            <div className="flex items-center justify-between">
-                                <label className="text-sm font-medium text-gray-300 flex items-center gap-1.5">
-                                    <Timer size={14} className="text-blue-400" />
-                                    Slide Duration
-                                </label>
-                                <span className="text-sm font-bold font-mono text-blue-400">
-                                    {showTime}s
-                                </span>
-                            </div>
-                            <input 
-                                type="range"
-                                min={3}
-                                max={Math.max(60, showTime)}
-                                step={1}
-                                value={showTime}
-                                aria-label="Slide Duration"
-                                onChange={(e) => setShowTime(Number(e.target.value))}
-                                className="w-full h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
-                            />
-                            <div className="flex justify-between gap-1 pt-1">
-                                {[5, 10, 15, 30, 60].map((seconds) => (
-                                    <button
-                                        key={seconds}
-                                        type="button"
-                                        onClick={() => setShowTime(seconds)}
-                                        className={`px-2 py-1 text-xs rounded font-medium transition-colors ${
-                                            showTime === seconds
-                                                ? 'bg-blue-600 text-white font-bold'
-                                                : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-gray-200'
-                                        }`}
-                                    >
-                                        {seconds}s
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
-                        {/* Zoom Speed */}
-                        <div className="space-y-2">
-                            <label id="zoom-speed-label" className="text-sm font-medium text-gray-300 flex items-center gap-1.5">
-                                <ZoomIn size={14} className="text-blue-400" />
-                                Zoom Speed
-                            </label>
-                            <div 
-                                role="radiogroup"
-                                aria-labelledby="zoom-speed-label"
-                                className="grid grid-cols-4 gap-1 bg-gray-800 p-1 rounded-lg border border-gray-700"
-                            >
-                                {(['off', 'slow', 'normal', 'fast'] as const).map((speed) => (
-                                    <button
-                                        key={speed}
-                                        type="button"
-                                        role="radio"
-                                        aria-checked={zoomSpeed === speed}
-                                        onClick={() => setZoomSpeed(speed)}
-                                        className={`py-1.5 text-xs rounded-md font-medium capitalize transition-all ${
-                                            zoomSpeed === speed
-                                                ? 'bg-blue-600 text-white shadow-sm font-bold'
-                                                : 'text-gray-400 hover:text-white hover:bg-gray-700/50'
-                                        }`}
-                                    >
-                                        {speed}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
-                        {/* Info Toggle */}
-                        <div>
-                            <label className="flex items-center justify-between cursor-pointer group">
-                                <span className="text-sm font-medium text-gray-300 group-hover:text-white transition-colors">Show Information</span>
-                                <div 
-                                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${showInfo ? 'bg-indigo-600' : 'bg-gray-700'}`}
-                                    onClick={() => setShowInfo(!showInfo)}
-                                >
-                                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${showInfo ? 'translate-x-6' : 'translate-x-1'}`} />
-                                </div>
-                            </label>
-                        </div>
-
-                        {/* Starred Filter */}
-                        <div>
-                            <label className="flex items-center justify-between cursor-pointer group">
-                                <span className="text-sm font-medium text-gray-300 group-hover:text-white transition-colors">Only Starred Images</span>
-                                <div 
-                                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${starredOnly ? 'bg-blue-600' : 'bg-gray-700'}`}
-                                    onClick={() => setStarredOnly(!starredOnly)}
-                                >
-                                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${starredOnly ? 'translate-x-6' : 'translate-x-1'}`} />
-                                </div>
-                            </label>
-                        </div>
-
-                        {/* Label Filter */}
-                        <div className="space-y-2">
-                            <div className="flex items-center justify-between">
-                                <label className="text-sm font-medium text-gray-300 flex items-center gap-1.5">
-                                    <Tag size={13} className="text-gray-400" />
-                                    Filter by Labels
-                                    {selectedLabelIds.length > 0 && (
-                                        <span className="ml-1 px-1.5 py-0.5 rounded-full bg-blue-600 text-[10px] font-bold text-white">
-                                            {selectedLabelIds.length}
-                                        </span>
-                                    )}
-                                </label>
-                                {selectedLabelIds.length > 0 && (
-                                    <button
-                                        onClick={() => setSelectedLabelIds([])}
-                                        className="text-xs text-gray-500 hover:text-gray-300 transition-colors"
-                                    >
-                                        Clear
-                                    </button>
-                                )}
-                            </div>
-                            {labelStore.labels.length === 0 ? (
-                                <p className="text-xs text-gray-500 italic">No labels yet</p>
-                            ) : (
-                                <>
-                                    <input
-                                        type="text"
-                                        placeholder="Search labels..."
-                                        value={labelSearch}
-                                        onChange={e => setLabelSearch(e.target.value)}
-                                        className="w-full bg-gray-800 border border-gray-700 rounded-md px-2.5 py-1.5 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                                    />
-                                    <div className="max-h-40 overflow-y-auto space-y-0.5 pr-1">
-                                        {/* Selected labels always on top */}
-                                        {labelStore.labels
-                                            .filter(l => selectedLabelIds.includes(l.id))
-                                            .filter(l => l.name.toLowerCase().includes(labelSearch.toLowerCase()))
-                                            .map(label => (
-                                                <label
-                                                    key={label.id}
-                                                    className="flex items-center gap-2 cursor-pointer rounded-md px-2 py-1 bg-blue-900/20 hover:bg-blue-900/30 transition-colors"
-                                                >
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={true}
-                                                        onChange={() => setSelectedLabelIds(prev => prev.filter(id => id !== label.id))}
-                                                        className="w-3.5 h-3.5 rounded text-blue-600 bg-gray-700 border-gray-600 focus:ring-blue-500"
-                                                    />
-                                                    <span className="text-sm text-blue-300 truncate">{label.name}</span>
-                                                </label>
-                                            ))
-                                        }
-                                        {/* Unselected labels */}
-                                        {labelStore.labels
-                                            .filter(l => !selectedLabelIds.includes(l.id))
-                                            .filter(l => l.name.toLowerCase().includes(labelSearch.toLowerCase()))
-                                            .map(label => (
-                                                <label
-                                                    key={label.id}
-                                                    className="flex items-center gap-2 cursor-pointer group rounded-md px-2 py-1 hover:bg-gray-800 transition-colors"
-                                                >
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={false}
-                                                        onChange={() => setSelectedLabelIds(prev => [...prev, label.id])}
-                                                        className="w-3.5 h-3.5 rounded text-blue-600 bg-gray-700 border-gray-600 focus:ring-blue-500"
-                                                    />
-                                                    <span className="text-sm text-gray-300 group-hover:text-white transition-colors truncate">
-                                                        {label.name}
-                                                    </span>
-                                                </label>
-                                            ))
-                                        }
-                                        {labelStore.labels.filter(l => l.name.toLowerCase().includes(labelSearch.toLowerCase())).length === 0 && (
-                                            <p className="text-xs text-gray-500 italic px-2 py-1">No labels match</p>
-                                        )}
-                                    </div>
-                                </>
-                            )}
-                        </div>
-
-                        <div className="pt-4 border-t border-gray-800">
-                            <div className="flex items-center gap-2 text-[10px] text-gray-500 uppercase tracking-widest font-bold">
-                                Current View Status
-                            </div>
-                            <div className="mt-2 flex flex-wrap gap-2">
-                                <span className="px-2 py-1 rounded text-[10px] font-bold border bg-blue-900/20 border-blue-700/50 text-blue-400">
-                                    {showTime}S SLIDES
-                                </span>
-                                <span className="px-2 py-1 rounded text-[10px] font-bold border bg-purple-900/20 border-purple-700/50 text-purple-400 uppercase">
-                                    ZOOM: {zoomSpeed}
-                                </span>
-                                <span className={`px-2 py-1 rounded text-[10px] font-bold border ${starredOnly ? 'bg-yellow-900/20 border-yellow-700/50 text-yellow-500' : 'bg-gray-800 border-gray-700 text-gray-400'}`}>
-                                    {starredOnly ? 'STARRED ONLY' : 'ALL IMAGES'}
-                                </span>
-                                {selectedLabelIds.map(id => (
-                                    <span key={id} className="px-2 py-1 rounded text-[10px] font-bold border bg-blue-900/20 border-blue-700/50 text-blue-400 uppercase">
-                                        {labelStore.labels.find(l => l.id === id)?.name}
-                                    </span>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            )}
         </div>
+        {settingsModal}
+        </>
     );
 });

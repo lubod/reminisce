@@ -174,6 +174,57 @@ describe("PresentationMode", () => {
         expect(screen.getByText("ZOOM: fast")).toBeTruthy();
         expect(fastBtn.getAttribute("aria-checked")).toBe("true");
         expect(img.className).toMatch(/animate-zoom-(in|out)-fast/);
+
+        // Select 'super-fast'
+        const superFastBtn = screen.getByRole("radio", { name: /^super fast$/i });
+        await user.click(superFastBtn);
+        expect(localStorage.getItem("present.zoomSpeed")).toBe('"super-fast"');
+        expect(screen.getByText("ZOOM: super fast")).toBeTruthy();
+        expect(superFastBtn.getAttribute("aria-checked")).toBe("true");
+        expect(img.style.animationDuration).toBe("15s");
+        expect(img.className).toMatch(/animate-zoom-(in|out)-super-fast/);
+    });
+
+    it("loads super-fast zoomSpeed from localStorage", async () => {
+        localStorage.setItem("present.zoomSpeed", JSON.stringify("super-fast"));
+
+        const stores = makeMockStores();
+        renderPresentation(stores);
+        await screen.findByText("High Tatras");
+
+        const img = screen.getByAltText("pic.jpg");
+        expect(img.className).toMatch(/animate-zoom-(in|out)-super-fast/);
+
+        const user = userEvent.setup();
+        await user.click(screen.getByTitle("Presentation Settings"));
+        expect(screen.getByText("ZOOM: super fast")).toBeTruthy();
+    });
+
+    it("searches, selects, and clears labels inside the settings modal and closes with Done", async () => {
+        const stores = makeMockStores();
+        renderPresentation(stores);
+        await screen.findByText("High Tatras");
+
+        const user = userEvent.setup();
+        await user.click(screen.getByTitle("Presentation Settings"));
+
+        const searchInput = screen.getByPlaceholderText("Search labels...");
+        await user.type(searchInput, "vac");
+        expect(screen.getByText("Vacation")).toBeTruthy();
+        expect(screen.queryByText("Family")).toBeNull();
+
+        await user.click(screen.getByLabelText("Vacation"));
+        expect(localStorage.getItem("present.labelIds")).toBe("[1]");
+        expect(stores.mediaStore.fetchRandomImage).toHaveBeenCalledWith(false, [1]);
+
+        await user.click(screen.getByRole("button", { name: "Clear label search" }));
+        expect(screen.getByText("Family")).toBeTruthy();
+
+        await user.click(screen.getByRole("button", { name: "Clear" }));
+        expect(localStorage.getItem("present.labelIds")).toBe("[]");
+
+        await user.click(screen.getByRole("button", { name: "Done" }));
+        expect(screen.queryByText("Presentation Settings")).toBeNull();
     });
 
     it("toggles pause and resume and updates animationPlayState", async () => {

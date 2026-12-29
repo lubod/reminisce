@@ -44,6 +44,14 @@ dialog::backdrop {
     from { transform: scale(1.35); }
     to { transform: scale(1.0); }
   }
+  @keyframes zoomInSuperFast {
+    from { transform: scale(1.0); }
+    to { transform: scale(1.60); }
+  }
+  @keyframes zoomOutSuperFast {
+    from { transform: scale(1.60); }
+    to { transform: scale(1.0); }
+  }
 
   .animate-zoom-in-slow {
     animation: zoomInSlow var(--zoom-duration, 15s) linear forwards;
@@ -62,6 +70,12 @@ dialog::backdrop {
   }
   .animate-zoom-out-fast {
     animation: zoomOutFast var(--zoom-duration, 15s) linear forwards;
+  }
+  .animate-zoom-in-super-fast {
+    animation: zoomInSuperFast var(--zoom-duration, 15s) linear forwards;
+  }
+  .animate-zoom-out-super-fast {
+    animation: zoomOutSuperFast var(--zoom-duration, 15s) linear forwards;
   }
 
   /* Backward compatibility */
