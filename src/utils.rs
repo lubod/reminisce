@@ -1,7 +1,8 @@
 use log::error;
 
 pub use crate::system_utils::{
-    WorkerConcurrencyLimits, get_load_average, get_gpu_load, get_cpu_count,
+    HostLoad, LoadLevel, PauseGate, WorkerConcurrencyLimits,
+    get_cpu_pressure, get_load_average, get_gpu_load, get_cpu_count,
     adjust_batch_size, calculate_worker_concurrency, calculate_parallel_batch_size,
     run_worker_loop,
 };

@@ -1,4 +1,4 @@
-use super::utils::{ get_load_average, get_gpu_load, get_cpu_count, calculate_worker_concurrency };
+use super::utils::{ HostLoad, PauseGate, calculate_worker_concurrency };
 use actix_web::web;
 use log::{ error, info, warn };
 use blake3::Hasher;
@@ -11,6 +11,8 @@ use crate::db::MainDbPool;
 use crate::metrics::{VERIFICATION_DURATION, VERIFICATION_SUCCESS_TOTAL, VERIFICATION_FAILURES_TOTAL, THUMBNAIL_PROCESSING_DELAY};
 use crate::services::thumbnail::{generate_thumbnail_for_image, generate_thumbnail_for_video};
 use futures::stream::StreamExt;
+
+static PAUSE_GATE: PauseGate = PauseGate::new("Verification");
 
 pub async fn start_verification_worker(
     pool: web::Data<MainDbPool>,
@@ -43,20 +45,14 @@ pub async fn start_verification_worker(
 pub async fn verify_files(pool: web::Data<MainDbPool>, config: web::Data<Config>) -> Result<bool, String> {
     let client = pool.0.get().await.map_err(|e| format!("Failed to get database client: {}", e))?;
 
-    let load_average = get_load_average().await;
-    let gpu_load = get_gpu_load().await;
-    let cpu_count = get_cpu_count();
-    let limits = calculate_worker_concurrency(load_average, gpu_load, cpu_count);
-
-    if limits.is_overloaded() {
-        let normalized = load_average / (cpu_count as f64).max(1.0);
-        info!("System load too high ({:.2} raw, {:.0}% normalized), skipping verification this cycle",
-              load_average, normalized * 100.0);
+    let load = HostLoad::read().await;
+    if PAUSE_GATE.should_pause(&load) {
         return Ok(false);
     }
+    let limits = calculate_worker_concurrency(&load);
 
     // Use verification concurrency for batch sizing (I/O bound, higher throughput)
-    let batch_size: i64 = super::utils::calculate_parallel_batch_size(limits.verification, load_average, cpu_count);
+    let batch_size: i64 = super::utils::calculate_parallel_batch_size(limits.verification, load.level());
 
     // Get distinct user IDs that have files needing verification or missing thumbnails
     let user_id_rows = client

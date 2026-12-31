@@ -15,30 +15,71 @@ async fn test_system_utils_calculations() {
     assert_eq!(adjust_batch_size(2.5), 1);
     assert_eq!(adjust_batch_size(1.5), 2);
     assert_eq!(adjust_batch_size(0.5), 3);
+}
 
-    // Concurrency limits under normal load
-    let normal_limits = calculate_worker_concurrency(0.5, 10, 4);
-    assert!(!normal_limits.is_overloaded());
-    assert!(normal_limits.verification >= 2);
-    assert!(normal_limits.embedding >= 1);
-    assert!(normal_limits.face_detection >= 1);
-    assert!(normal_limits.description >= 1);
-    assert!(!normal_limits.gpu_overloaded);
+fn host(cpu_pressure: Option<f64>, load_average: f64, gpu_load: u32) -> HostLoad {
+    HostLoad { cpu_pressure, load_average, cpu_count: 4, gpu_load }
+}
 
-    // Concurrency limits under high GPU load
-    let high_gpu_limits = calculate_worker_concurrency(0.5, 95, 4);
-    assert!(high_gpu_limits.gpu_overloaded);
+#[test]
+fn test_parse_cpu_pressure() {
+    let text = "some avg10=12.34 avg60=2.13 avg300=3.51 total=15203038691\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n";
+    assert_eq!(parse_cpu_pressure(text), Some(12.34));
+    assert_eq!(parse_cpu_pressure(""), None);
+    assert_eq!(parse_cpu_pressure("some avg60=1.0"), None);
+    assert_eq!(parse_cpu_pressure("some avg10=x"), None);
+}
 
-    // Concurrency limits under extreme system load
-    let overloaded_limits = calculate_worker_concurrency(10.0, 0, 4);
-    assert!(overloaded_limits.is_overloaded());
-    assert_eq!(overloaded_limits.verification, 0);
+#[test]
+fn test_load_level_prefers_pressure_over_load_average() {
+    // A burst that already ended: high load average, nobody waits for a CPU
+    assert_eq!(host(Some(2.0), 20.0, 0).level(), LoadLevel::Low);
+    // Tasks really wait although the load average has not caught up yet
+    assert_eq!(host(Some(85.0), 0.5, 0).level(), LoadLevel::Overloaded);
+    assert_eq!(host(Some(10.0), 0.5, 0).level(), LoadLevel::Moderate);
+    assert_eq!(host(Some(16.0), 0.5, 0).level(), LoadLevel::High);
+    assert_eq!(host(Some(30.0), 0.5, 0).level(), LoadLevel::VeryHigh);
+}
 
-    // Parallel batch size calculations
-    assert_eq!(calculate_parallel_batch_size(5, 10.0, 4), 0);
-    assert!(calculate_parallel_batch_size(5, 0.5, 4) >= 3);
-    assert!(calculate_parallel_batch_size(5, 3.5, 4) >= 3);
-    assert!(calculate_parallel_batch_size(5, 4.5, 4) >= 3);
+#[test]
+fn test_load_level_falls_back_to_load_average() {
+    assert_eq!(host(None, 0.5, 0).level(), LoadLevel::Low);
+    assert_eq!(host(None, 2.4, 0).level(), LoadLevel::Moderate);
+    assert_eq!(host(None, 3.0, 0).level(), LoadLevel::High);
+    assert_eq!(host(None, 4.0, 0).level(), LoadLevel::VeryHigh);
+    assert_eq!(host(None, 10.0, 0).level(), LoadLevel::Overloaded);
+}
+
+#[test]
+fn test_pause_gate_does_not_flap() {
+    let gate = PauseGate::new("test");
+    assert!(!gate.should_pause(&host(Some(30.0), 0.5, 0)), "very high load alone does not pause");
+    assert!(gate.should_pause(&host(Some(45.0), 0.5, 0)));
+    assert!(gate.should_pause(&host(Some(30.0), 0.5, 0)), "stays paused just under the limit");
+    assert!(!gate.should_pause(&host(Some(16.0), 0.5, 0)));
+    assert!(!gate.should_pause(&host(Some(30.0), 0.5, 0)), "does not pause again below the limit");
+}
+
+#[test]
+fn test_worker_concurrency_scales_with_load() {
+    let normal = calculate_worker_concurrency(&host(Some(1.0), 0.5, 10));
+    assert!(normal.verification >= 2);
+    assert!(normal.embedding >= 1 && normal.face_detection >= 1 && normal.description >= 1);
+    assert!(!normal.gpu_overloaded);
+
+    let busy = calculate_worker_concurrency(&host(Some(30.0), 0.5, 10));
+    assert!(busy.verification < normal.verification);
+
+    assert!(calculate_worker_concurrency(&host(Some(1.0), 0.5, 95)).gpu_overloaded);
+}
+
+#[test]
+fn test_parallel_batch_size() {
+    let low = calculate_parallel_batch_size(5, LoadLevel::Low);
+    let high = calculate_parallel_batch_size(5, LoadLevel::High);
+    let overloaded = calculate_parallel_batch_size(5, LoadLevel::Overloaded);
+    assert!(low > high && high > overloaded);
+    assert!(overloaded >= 3, "a cycle that runs always gets some work");
 }
 
 #[tokio::test]

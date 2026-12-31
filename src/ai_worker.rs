@@ -1,4 +1,4 @@
-use super::utils::{get_load_average, get_cpu_count, calculate_worker_concurrency};
+use super::utils::{HostLoad, PauseGate, calculate_worker_concurrency};
 use crate::config::Config;
 use crate::db::MainDbPool;
 use crate::metrics::{
@@ -31,6 +31,8 @@ use chrono::{DateTime, Utc};
 /// indefinitely, while a genuine full-service outage is handled separately (no
 /// successes anywhere -> attempts aren't counted, see the error handler).
 const DESC_FAIL_CAP: i32 = 5;
+
+static PAUSE_GATE: PauseGate = PauseGate::new("AI processing");
 
 #[allow(dead_code)]
 struct AiTask {
@@ -169,20 +171,14 @@ async fn process_files(pool: web::Data<MainDbPool>, config: web::Data<Config>) -
 
     let client = pool.0.get().await.map_err(|e| format!("Failed to get database client: {}", e))?;
 
-    let load_average = get_load_average().await;
-    let gpu_load = super::utils::get_gpu_load().await;
-    let cpu_count = get_cpu_count();
-    let limits = calculate_worker_concurrency(load_average, gpu_load, cpu_count);
-
-    if limits.is_overloaded() {
-        let normalized = load_average / (cpu_count as f64).max(1.0);
-        info!("System load too high ({:.2} raw, {:.0}% normalized), skipping AI processing this cycle",
-              load_average, normalized * 100.0);
+    let load = HostLoad::read().await;
+    if PAUSE_GATE.should_pause(&load) {
         return Ok(false);
     }
+    let limits = calculate_worker_concurrency(&load);
 
     if limits.gpu_overloaded {
-        info!("GPU load too high ({}%), skipping AI processing this cycle", gpu_load);
+        info!("GPU load too high ({}%), skipping AI processing this cycle", load.gpu_load);
         return Ok(false);
     }
 
@@ -376,7 +372,7 @@ async fn process_files(pool: web::Data<MainDbPool>, config: web::Data<Config>) -
 
     // 3. LOW PRIORITY: Descriptions
     // Only fetch if we still have room AND GPU is not at absolute capacity (> 95%)
-    if enable_ai_descriptions && all_tasks_to_process.len() < total_batch_limit && gpu_load < 95 {
+    if enable_ai_descriptions && all_tasks_to_process.len() < total_batch_limit && load.gpu_load < 95 {
         let room_left = total_batch_limit - all_tasks_to_process.len();
         let description_rows = client
             .query(
@@ -472,8 +468,7 @@ async fn process_files(pool: web::Data<MainDbPool>, config: web::Data<Config>) -
     let quality_concurrency = description_concurrency; // Same as description: lowest priority
     let concurrent_limit = (description_concurrency + embedding_concurrency + orientation_concurrency + face_concurrency + quality_concurrency) * 2;
 
-    info!("AI cycle: Processing {} files [CPU Load: {:.1}, GPU Load: {}%]",
-          total_files, load_average, gpu_load);
+    info!("AI cycle: Processing {} files [{}]", total_files, load);
 
     // Semaphores enforce priority through weighted concurrency:
     let description_semaphore = Arc::new(Semaphore::new(description_concurrency));
