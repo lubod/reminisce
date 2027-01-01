@@ -18,7 +18,7 @@ async fn test_system_utils_calculations() {
 }
 
 fn host(cpu_pressure: Option<f64>, load_average: f64, gpu_load: u32) -> HostLoad {
-    HostLoad { cpu_pressure, load_average, cpu_count: 4, gpu_load }
+    HostLoad { cpu_pressure, cpu_busy: None, load_average, cpu_count: 4, gpu_load }
 }
 
 #[test]
@@ -39,6 +39,28 @@ fn test_load_level_prefers_pressure_over_load_average() {
     assert_eq!(host(Some(10.0), 0.5, 0).level(), LoadLevel::Moderate);
     assert_eq!(host(Some(16.0), 0.5, 0).level(), LoadLevel::High);
     assert_eq!(host(Some(30.0), 0.5, 0).level(), LoadLevel::VeryHigh);
+}
+
+#[test]
+fn test_cpu_busy_between() {
+    let before = "cpu  100 0 100 700 100 0 0 0 50 0\ncpu0 1 1 1 1 1 0 0 0 0 0\n";
+    let after = "cpu  160 10 110 710 110 0 0 0 90 0\ncpu0 1 1 1 1 1 0 0 0 0 0\n";
+    assert_eq!(cpu_busy_between(before, after), Some(80.0));
+    assert_eq!(cpu_busy_between(before, before), None, "no time passed");
+    assert_eq!(cpu_busy_between("", after), None);
+    assert_eq!(cpu_busy_between("cpu  1 2 x 4 5\n", after), None);
+}
+
+#[test]
+fn test_pressure_on_an_idle_host_does_not_pause() {
+    // One process throttled by its own CPU quota: high pressure, CPUs almost idle
+    let throttled = HostLoad { cpu_busy: Some(3.0), ..host(Some(48.0), 0.2, 0) };
+    assert_eq!(throttled.level(), LoadLevel::Low);
+    assert!(!PauseGate::new("test").should_pause(&throttled));
+
+    let overloaded = HostLoad { cpu_busy: Some(98.0), ..host(Some(48.0), 0.2, 0) };
+    assert_eq!(overloaded.level(), LoadLevel::Overloaded);
+    assert!(PauseGate::new("test").should_pause(&overloaded));
 }
 
 #[test]

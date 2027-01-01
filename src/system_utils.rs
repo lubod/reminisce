@@ -61,14 +61,49 @@ pub fn parse_cpu_pressure(text: &str) -> Option<f64> {
         .ok()
 }
 
+/// Share of CPU time the host spent working during the next second (0-100).
+/// `None` when `/proc/stat` cannot be read.
+pub async fn get_cpu_busy() -> Option<f64> {
+    let before = tokio::fs::read_to_string("/proc/stat").await.ok()?;
+    sleep(Duration::from_secs(1)).await;
+    let after = tokio::fs::read_to_string("/proc/stat").await.ok()?;
+    cpu_busy_between(&before, &after)
+}
+
+/// Compares two readings of `/proc/stat`. Waiting for I/O counts as idle.
+pub fn cpu_busy_between(before: &str, after: &str) -> Option<f64> {
+    let (idle_before, total_before) = parse_cpu_times(before)?;
+    let (idle_after, total_after) = parse_cpu_times(after)?;
+    let total = total_after.checked_sub(total_before).filter(|t| *t > 0)?;
+    let idle = idle_after.saturating_sub(idle_before).min(total);
+    Some(100.0 * (total - idle) as f64 / total as f64)
+}
+
+/// Returns (idle, total) ticks of all CPUs together.
+fn parse_cpu_times(text: &str) -> Option<(u64, u64)> {
+    let fields = text.lines().find_map(|l| l.strip_prefix("cpu "))?;
+    // user nice system idle iowait irq softirq steal; guest time is already in user
+    let ticks: Vec<u64> =
+        fields.split_whitespace().take(8).map(|f| f.parse().ok()).collect::<Option<_>>()?;
+    if ticks.len() < 5 {
+        return None;
+    }
+    Some((ticks[3] + ticks[4], ticks.iter().sum()))
+}
+
 /// How busy the host is, as far as background workers are concerned.
 ///
 /// CPU pressure decides when it is available: it reports real waiting and settles
 /// within seconds. The load average also counts tasks blocked on I/O and stays high
 /// for a minute after a burst, so it is only the fallback.
+///
+/// Pressure also rises when a single process is held back by its own CPU quota on an
+/// otherwise idle host, so it only counts while the CPUs are really busy.
 #[derive(Debug, Clone, Copy)]
 pub struct HostLoad {
     pub cpu_pressure: Option<f64>,
+    /// Measured only when the pressure is high enough to matter.
+    pub cpu_busy: Option<f64>,
     pub load_average: f64,
     pub cpu_count: usize,
     pub gpu_load: u32,
@@ -85,8 +120,14 @@ pub enum LoadLevel {
 
 impl HostLoad {
     pub async fn read() -> Self {
+        let cpu_pressure = get_cpu_pressure().await;
+        let cpu_busy = match cpu_pressure {
+            Some(pressure) if pressure > PRESSURE_BOUNDS[0] => get_cpu_busy().await,
+            _ => None,
+        };
         Self {
-            cpu_pressure: get_cpu_pressure().await,
+            cpu_pressure,
+            cpu_busy,
             load_average: get_load_average().await,
             cpu_count: get_cpu_count(),
             gpu_load: get_gpu_load().await,
@@ -94,6 +135,9 @@ impl HostLoad {
     }
 
     pub fn level(&self) -> LoadLevel {
+        if self.cpu_pressure.is_some() && self.cpu_busy.is_some_and(|busy| busy < BUSY_MIN) {
+            return LoadLevel::Low;
+        }
         // (value, lower bounds of Moderate, High, VeryHigh, Overloaded)
         let (value, bounds) = match self.cpu_pressure {
             Some(pressure) => (pressure, PRESSURE_BOUNDS),
@@ -114,6 +158,9 @@ impl std::fmt::Display for HostLoad {
         if let Some(pressure) = self.cpu_pressure {
             write!(f, "CPU pressure {:.0}%, ", pressure)?;
         }
+        if let Some(busy) = self.cpu_busy {
+            write!(f, "CPU busy {:.0}%, ", busy)?;
+        }
         write!(f, "load {:.1} on {} CPUs, GPU {}%", self.load_average, self.cpu_count, self.gpu_load)
     }
 }
@@ -121,6 +168,8 @@ impl std::fmt::Display for HostLoad {
 // Measured on a 24-thread host: 90 % CPU use settles near 15 % pressure, 120 % demand
 // near 24 % and 150 % demand near 44 %.
 const PRESSURE_BOUNDS: [f64; 4] = [8.0, 14.0, 20.0, 35.0];
+// Below this CPU use there is room for the workers, whatever the pressure says.
+const BUSY_MIN: f64 = 75.0;
 const LOAD_BOUNDS: [f64; 4] = [0.5, 0.7, 0.9, 1.2];
 
 /// Remembers whether a worker is paused, so that a pause is logged once when it

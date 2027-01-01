@@ -66,7 +66,7 @@ Co-located architecture and invariant guides are maintained alongside code modul
 Workers run an adaptive loop with exponential backoff (`run_worker_loop`):
 - Returning `Ok(true)` indicates work was performed (resets loop to `min_interval`).
 - Returning `Ok(false)` or `Err` triggers exponential backoff up to `max_interval`.
-- **Dynamic Resource Throttling**: `HostLoad` reads CPU pressure (`/proc/pressure/cpu`, how long tasks wait for a CPU) and GPU utilization; `calculate_worker_concurrency()` scales worker batch sizes down as pressure grows. `PauseGate` pauses the AI and verification workers above 35 % pressure and resumes them below 20 %, logging only the start and end of a pause. Kernels without PSI fall back to the load average.
+- **Dynamic Resource Throttling**: `HostLoad` reads CPU pressure (`/proc/pressure/cpu`, how long tasks wait for a CPU) and GPU utilization; `calculate_worker_concurrency()` scales worker batch sizes down as pressure grows. `PauseGate` pauses the AI and verification workers above 35 % pressure and resumes them below 20 %, logging only the start and end of a pause. Pressure is ignored while the CPUs are less than 75 % busy (`/proc/stat`), because a single process held back by its own CPU quota raises it on an idle host. Kernels without PSI fall back to the load average.
 
 | Worker | File | Responsibility & Pipeline |
 |--------|------|---------------------------|
